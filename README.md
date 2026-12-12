@@ -9,7 +9,8 @@ Native screen-to-Philips-Hue sync for Wayland, controlled from a [Noctalia](http
 - **Mapping from the bridge's topology.** Gradient-strip channels get screen widths from
   the entertainment segment table (for example 37.5 / 43.75 / 18.75 % instead of
   equal thirds), in left-to-right order by position. You can choose the edge, band
-  depth, direction and widths.
+  depth, direction and widths, or drive every channel with one colour (Channels: single).
+  Any display can be the source, including rotated and flipped ones.
 - **Looks right.** Vivid or natural sampling, saturation, brightness and gamma.
   Response presets (instant to subtle) use smoothing based on elapsed time, so they
   react faster on scene cuts and feel the same at any frame rate. Letterbox and
@@ -80,4 +81,4 @@ tests/e2e.sh                                   # end to end against a fake bridg
 test patterns and streams to `examples/fakebridge.rs`, which decodes every HueStream
 packet. `tests/container/` is a kit for click-testing the plugin in a clean Noctalia.
 
-Limits: rotated outputs are not mapped; 10-bit capture is decoded but HDR is not tone-mapped.
+Limits: 10-bit capture is decoded but HDR is not tone-mapped.

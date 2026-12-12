@@ -47,7 +47,8 @@
     "area": "Area",
     "display": "Display",
     "pick": "Choose…",
-    "area_entry": "{name} ({n} channels)"
+    "area_entry": "{name} ({n} channels)",
+    "rotated": "(rotated)"
   },
   "look": {
     "title": "Look",
@@ -84,7 +85,8 @@
     "edge": "Edge",
     "depth": "Band depth",
     "widths": "Widths",
-    "reverse": "Reverse direction"
+    "reverse": "Reverse direction",
+    "channels": "Channels"
   },
   "edge": {
     "auto": "Auto",
@@ -123,5 +125,13 @@
   },
   "shortcut": {
     "label": "Screen sync"
+  },
+  "channels": {
+    "each": "Per channel",
+    "single": "Single colour"
+  },
+  "channels_tip": {
+    "each": "Each channel follows its own part of the screen.",
+    "single": "All channels show one colour: the average of the whole band."
   }
 }
