@@ -217,7 +217,9 @@ fn start_session(sh: &Arc<Shared>, kind: Kind) -> Result<(), String> {
         .name("tinge-session".into())
         .spawn(move || {
             s2.set_status(|s| *s = Status { state: "starting", ..Default::default() });
-            let res = session(&s2, kind);
+            // A bug must not leave the status claiming "streaming": report it instead.
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session(&s2, kind)))
+                .unwrap_or_else(|_| Err("internal error in the sync session (see the log)".into()));
             s2.set_status(|s| {
                 let keep = std::mem::take(&mut s.area_name);
                 *s = Status { area_name: keep, ..Default::default() };
