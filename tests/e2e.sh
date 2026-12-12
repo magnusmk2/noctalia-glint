@@ -293,7 +293,7 @@ check "import-huectl carries settings into a running daemon" test "$(st saturati
 check "imported credentials are private" [ "$($U stat -c %a $CFG/bridge.toml)" = 600 ]
 t start >/dev/null; wait_state streaming
 t quit >/dev/null; sleep 1
-check "quit stops sync and exits" sh -c "! $U pgrep -x glint" 
+check "quit stops sync and exits" sh -c "! $U pgrep -x glint"
 check "quit releases the area" [ "$(fb status)" = inactive ]
 
 podman rm -f $CT >/dev/null
