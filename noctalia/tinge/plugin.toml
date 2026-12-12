@@ -1,0 +1,31 @@
+id = "magnus/tinge"
+name = "Tinge"
+version = "0.1.0"
+plugin_api = 43
+author = "magnus"
+license = "MIT"
+icon = "bulb"
+description = "Sync Philips Hue entertainment lights to your screen with a native, low-overhead daemon."
+tags = ["bar", "panel", "lighting"]
+dependencies = ["tinge"]
+
+[[setting]]
+key = "start_with_shell"
+type = "bool"
+label_key = "settings.start_with_shell.label"
+description_key = "settings.start_with_shell.description"
+default = false
+
+[[widget]]
+id = "status"
+entry = "widget.luau"
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 440
+height = "content"
+max_height = 680
+placement = "attached"
+position = "auto"
+open_near_click = true

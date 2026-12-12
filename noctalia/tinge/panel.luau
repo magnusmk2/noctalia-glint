@@ -1,0 +1,303 @@
+-- Panel: live strip preview, start/stop, source, look, layout and stop behaviour.
+-- Every control sends one `tinge set <key> <value>`; the daemon applies it live and
+-- persists it. Status is re-read 4x a second while the panel is open.
+
+local T = require("./tinge.luau")
+
+local bin = T.binary(noctalia.getenv("HOME"), noctalia.fileExists)
+local runDir = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/tinge"
+local huectlConfig = noctalia.expandPath("~/.config/huectl/config.json")
+local bridgeFile = noctalia.expandPath((noctalia.getenv("XDG_CONFIG_HOME") or "~/.config") .. "/tinge/bridge.toml")
+local POLL_MS = 250
+
+local status = T.parseStatus(nil)
+local areas, outputs = {}, {}
+local draft = {} -- slider values while dragging
+local busy = nil -- id of the running command
+local message = nil
+local radiusScale = 1
+local closeButton = true
+local sinceRead = 0
+local reading = false
+local render
+
+local function tr(key, subst) return noctalia.tr(key, subst) end
+
+local function paired() return status.paired or noctalia.fileExists(bridgeFile) end
+
+local function readFile(path, onDone)
+  if not noctalia.readFileAsync(path, onDone) then onDone((noctalia.readFile(path))) end
+end
+
+local function readStatus(onDone)
+  if reading then return end
+  reading = true
+  readFile(runDir .. "/status", function(contents)
+    reading = false
+    status = T.parseStatus(contents)
+    if onDone then onDone() end
+    render()
+  end)
+end
+
+local function readCatalog()
+  readFile(runDir .. "/catalog", function(contents)
+    areas, outputs = T.parseCatalog(contents)
+    render()
+  end)
+end
+
+local function run(id, argv, onOk)
+  if busy then return end
+  busy = id
+  message = nil
+  render()
+  local ok = noctalia.runAsync(argv, function(result)
+    busy = nil
+    if result.exitCode ~= 0 then
+      local detail = string.match(result.stderr or "", "tinge: ([^\n]*)") or ""
+      message = { text = detail ~= "" and detail or tr("error.exit_code", { code = result.exitCode }), error = true }
+    elseif onOk then
+      onOk(result)
+    end
+    readStatus()
+  end, 30000)
+  if not ok then
+    busy = nil
+    message = { text = tr("error.not_started"), error = true }
+    render()
+  end
+end
+
+local function set(key, value)
+  run("set-" .. key, T.argv(bin, "set", key, tostring(value)))
+end
+
+-- ── Building blocks (house style shared with the other magnus/* plugins) ─────
+
+local function label(text, size, color, extra)
+  local props = { text = text, fontSize = size, color = color or "on_surface", maxLines = 1 }
+  if extra then for k, v in pairs(extra) do props[k] = v end end
+  return ui.label(props)
+end
+
+local function card(key, title, children)
+  local body = {}
+  if title then table.insert(body, label(title, 13, "on_surface", { fontWeight = "bold" })) end
+  for _, c in children do table.insert(body, c) end
+  return ui.column({ key = key, gap = 8, padding = 8, paddingH = 12, fill = "surface_container", radius = 8 * radiusScale }, body)
+end
+
+local function field(key, text, control)
+  return ui.row({ key = key, align = "center", gap = 8 }, {
+    label(text, 12, "on_surface", { width = 96 }),
+    ui.row({ flexGrow = 1, align = "center", gap = 4 }, { control }),
+  })
+end
+
+-- Exclusive choice as a row of small buttons (ui.segmented needs a newer host).
+local function choices(key, list, current, prefix, onPick)
+  local buttons = {}
+  for _, v in list do
+    table.insert(buttons, ui.button({
+      key = key .. "-" .. v,
+      text = tr(prefix .. "." .. v),
+      variant = if v == current then "primary" else "ghost",
+      selected = v == current,
+      controlSize = "sm",
+      flexGrow = 1,
+      enabled = busy == nil,
+      tooltip = tr(prefix .. "_tip." .. v),
+      onClick = function() if v ~= current then onPick(v) end end,
+    }))
+  end
+  return ui.row({ key = key, gap = 2, flexGrow = 1, padding = 2, fill = "surface_container_high", radius = 6 * radiusScale }, buttons)
+end
+
+local function slider(key, settingKey, min, max, step, value, suffix)
+  local shown = draft[key] or value
+  return ui.row({ key = key, align = "center", gap = 8, flexGrow = 1 }, {
+    ui.slider({
+      key = key .. "-slider", min = min, max = max, step = step, value = shown, flexGrow = 1, controlSize = "sm",
+      onChange = function(v) draft[key] = tonumber(v); render() end,
+      onDragEnd = function()
+        local v = draft[key]
+        if v ~= nil and v ~= value then set(settingKey, math.floor(v + 0.5)) end
+        draft[key] = nil
+      end,
+    }),
+    label(tostring(math.floor(shown + 0.5)) .. suffix, 12, "on_surface_variant", { width = 40 }),
+  })
+end
+
+local function toggle(key, checked, onChange)
+  return ui.toggle({ key = key, checked = checked, enabled = busy == nil, onChange = function(v) onChange(v == "true") end })
+end
+
+-- ── Sections ──────────────────────────────────────────────────────────────────
+
+local function preview()
+  local cells = {}
+  local active = T.isActive(status)
+  local n = math.max(#status.widths, 3)
+  for i = 1, n do
+    local w = status.widths[i] or (1 / n)
+    local fill = if active and status.colors[i] then status.colors[i] else "surface_container_highest"
+    table.insert(cells, ui.box({ key = "cell" .. i, height = 22, flexGrow = math.max(w, 0.02) * 100, radius = 4 * radiusScale, fill = fill }))
+  end
+  return ui.row({ key = "preview", gap = 3 }, cells)
+end
+
+local function stateLine()
+  if status.state == "streaming" then
+    return tr("line.streaming", { area = status.areaName, output = status.output, fps = string.format("%.0f", status.fps), cpu = string.format("%.1f", status.cpu) })
+  elseif status.state == "error" then
+    return tr("line.error")
+  end
+  return tr("state." .. status.state)
+end
+
+local function heroCard()
+  local active = T.isActive(status)
+  local main = ui.button({
+    key = "main",
+    text = tr(if active then "actions.stop" else "actions.start"),
+    glyph = if busy == "toggle" then "loader-2" elseif active then "player-stop" else "player-play",
+    variant = if active then "outline" else "primary",
+    controlSize = "sm",
+    enabled = busy == nil and paired(),
+    onClick = function() run("toggle", T.argv(bin, if active then "stop" else "start")) end,
+  })
+  local identify = ui.button({
+    key = "identify",
+    glyph = if busy == "identify" then "loader-2" else "focus-2",
+    variant = "ghost",
+    controlSize = "sm",
+    tooltip = tr("actions.identify_tip"),
+    enabled = busy == nil and paired() and not active,
+    onClick = function() run("identify", T.argv(bin, "identify")) end,
+  })
+  local err = if message ~= nil then message elseif status.state == "error" and status.message ~= "" then { text = status.message, error = true } else nil
+  return card("hero", nil, {
+    preview(),
+    ui.row({ align = "center", gap = 6 }, {
+      label(stateLine(), 12, if status.state == "error" then "error" else "on_surface_variant", { flexGrow = 1 }),
+      identify,
+      main,
+    }),
+    -- Always present so a message does not push the controls under the pointer.
+    label(if err then err.text else "\u{a0}", 11, if err and err.error then "error" else "primary", { key = "message", maxLines = 2 }),
+  })
+end
+
+local function pairingCard()
+  local children = { label(tr("pair.body"), 12, "on_surface_variant", { maxLines = 4 }) }
+  if noctalia.fileExists(huectlConfig) then
+    table.insert(children, ui.button({
+      key = "import", text = tr("pair.import"), glyph = if busy == "import" then "loader-2" else "link",
+      variant = "primary", controlSize = "sm", enabled = busy == nil,
+      onClick = function() run("import", T.argv(bin, "import-huectl"), function() readCatalog() end) end,
+    }))
+  end
+  return card("pair", tr("pair.title"), children)
+end
+
+local function sourceCard()
+  local areaNames, areaIdx = {}, 0
+  for i, a in areas do
+    table.insert(areaNames, tr("source.area_entry", { name = a.name, n = a.channels }))
+    if a.id == status.setArea or (status.setArea == "" and a.id == status.area) then areaIdx = i end
+  end
+  local outNames, outIdx = {}, 0
+  local usable = {}
+  for _, o in outputs do
+    if not o.rotated then
+      table.insert(usable, o)
+      table.insert(outNames, o.name .. "  " .. o.size)
+      if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = #usable end
+    end
+  end
+  return card("source", tr("source.title"), {
+    field("area", tr("source.area"), ui.select({
+      key = "area-select", options = areaNames, selectedIndex = areaIdx > 0 and areaIdx or nil,
+      placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #areas > 0, flexGrow = 1,
+      onChange = function(i) local a = areas[tonumber(i) or 0]; if a then set("area", a.id) end end,
+    })),
+    field("output", tr("source.display"), ui.select({
+      key = "output-select", options = outNames, selectedIndex = outIdx > 0 and outIdx or nil,
+      placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #usable > 0, flexGrow = 1,
+      onChange = function(i) local o = usable[tonumber(i) or 0]; if o then set("output", o.name) end end,
+    })),
+  })
+end
+
+local function lookCard()
+  return card("look", tr("look.title"), {
+    field("intensity", tr("look.intensity"), choices("intensity", T.INTENSITIES, status.intensity, "intensity", function(v) set("intensity", v) end)),
+    field("brightness", tr("look.brightness"), slider("brightness", "brightness", 1, 100, 1, status.brightness, "%")),
+    field("saturation", tr("look.saturation"), slider("saturation", "saturation", 0, 300, 5, status.saturation, "%")),
+    field("mode", tr("look.mode"), choices("mode", { "vivid", "natural" }, status.mode, "mode", function(v) set("mode", v) end)),
+    field("bars", tr("look.black_bars"), toggle("bars-toggle", status.blackBars, function(on) set("black_bars", on and "on" or "off") end)),
+  })
+end
+
+local function layoutCard()
+  return card("layout", tr("layout.title"), {
+    field("edge", tr("layout.edge"), choices("edge", T.EDGES, status.edge, "edge", function(v) set("edge", v) end)),
+    field("depth", tr("layout.depth"), slider("depth", "depth", 5, 60, 1, status.depth, "%")),
+    field("widths", tr("layout.widths"), choices("widths", { "coverage", "equal" }, status.widthsMode, "widths", function(v) set("widths", v) end)),
+    field("reverse", tr("layout.reverse"), toggle("reverse-toggle", status.reverse, function(on) set("reverse", on and "on" or "off") end)),
+  })
+end
+
+local function stopCard()
+  return card("stop", nil, {
+    field("on-stop", tr("stop.title"), choices("on-stop", T.ON_STOP, status.onStop, "stop", function(v) set("on_stop", v) end)),
+  })
+end
+
+render = function()
+  local header = {
+    ui.glyph({ name = "bulb", size = 18, color = "primary" }),
+    label(tr("title"), 16, "on_surface", { fontWeight = "bold", flexGrow = 1 }),
+    ui.button({ key = "refresh", glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = tr("actions.refresh"),
+      enabled = busy == nil, onClick = function() run("refresh", T.argv(bin, "refresh"), function() readCatalog() end) end }),
+  }
+  if closeButton then
+    table.insert(header, ui.button({ key = "close", glyph = "x", variant = "ghost", controlSize = "sm", tooltip = tr("actions.close"), onClick = function() panel.close() end }))
+  end
+  local sections = if paired() then { sourceCard(), lookCard(), layoutCard(), stopCard() } else { pairingCard() }
+  panel.render(ui.column({ key = "tinge", flexGrow = 1, gap = 8, align = "stretch" }, {
+    ui.row({ align = "center", gap = 6 }, header),
+    heroCard(),
+    ui.scroll({ key = "body", flexGrow = 1, gap = 8, align = "stretch" }, sections),
+  }))
+end
+
+function onFrameTick(dt)
+  sinceRead += dt
+  if sinceRead >= POLL_MS then
+    sinceRead = 0
+    readStatus()
+  end
+end
+
+function onOpen(_context)
+  radiusScale = noctalia.getSetting("shell.corner_radius_scale") or 1
+  closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
+  message = nil
+  draft = {}
+  render()
+  readStatus()
+  -- First open: `refresh` starts the idle daemon, which writes both files.
+  if noctalia.fileExists(runDir .. "/catalog") and noctalia.fileExists(runDir .. "/status") then
+    readCatalog()
+  elseif paired() then
+    run("refresh", T.argv(bin, "refresh"), function() readCatalog() end)
+  end
+  panel.setNeedsFrameTick(true)
+end
+
+function onClose()
+  panel.setNeedsFrameTick(false)
+end

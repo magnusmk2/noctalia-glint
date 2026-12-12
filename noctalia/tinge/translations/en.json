@@ -1,0 +1,122 @@
+{
+  "title": "Tinge",
+  "state": {
+    "stopped": "Not running",
+    "idle": "Ready",
+    "starting": "Starting…",
+    "streaming": "Syncing",
+    "identifying": "Identifying channels…",
+    "error": "Stopped with an error"
+  },
+  "line": {
+    "streaming": "{area} · {output} · {fps} fps · CPU {cpu}%",
+    "error": "Sync stopped"
+  },
+  "tooltip": {
+    "state": "Sync",
+    "area": "Area",
+    "display": "Display",
+    "rate": "Rate",
+    "fps": "{fps} fps",
+    "brightness": "Brightness",
+    "message": "Message",
+    "hint_key": "Mouse",
+    "hint": "Click: panel · Right-click: start/stop · Scroll: brightness"
+  },
+  "error": {
+    "title": "Tinge",
+    "exit_code": "Command failed (exit code {code})",
+    "not_started": "Could not run the tinge command"
+  },
+  "actions": {
+    "start": "Start sync",
+    "stop": "Stop",
+    "identify_tip": "Light each channel in turn, left to right, then restore the lights",
+    "refresh": "Re-read areas and displays",
+    "close": "Close"
+  },
+  "pair": {
+    "title": "Connect a Hue bridge",
+    "body": "Run `tinge pair --ip <bridge address>` in a terminal and press the bridge's link button, or reuse the pairing Lumen already has.",
+    "import": "Use Lumen's pairing and settings"
+  },
+  "source": {
+    "title": "Source",
+    "area": "Area",
+    "display": "Display",
+    "pick": "Choose…",
+    "area_entry": "{name} ({n} channels)"
+  },
+  "look": {
+    "title": "Look",
+    "intensity": "Response",
+    "brightness": "Brightness",
+    "saturation": "Saturation",
+    "mode": "Colour",
+    "black_bars": "Ignore black bars"
+  },
+  "intensity": {
+    "instant": "Instant",
+    "subtle": "Subtle",
+    "moderate": "Calm",
+    "high": "Lively",
+    "intense": "Fast"
+  },
+  "intensity_tip": {
+    "instant": "No smoothing: every frame goes straight to the lights",
+    "subtle": "Slow, gentle fades (about 450 ms)",
+    "moderate": "Smooth fades (about 200 ms), quicker on scene cuts",
+    "high": "Responsive (about 90 ms), quicker on scene cuts",
+    "intense": "Very fast (about 30 ms); good for games"
+  },
+  "mode": {
+    "vivid": "Vivid",
+    "natural": "Natural"
+  },
+  "mode_tip": {
+    "vivid": "Favour the most colourful part of each region, keeping its real brightness",
+    "natural": "Plain average of each region"
+  },
+  "layout": {
+    "title": "Layout",
+    "edge": "Edge",
+    "depth": "Band depth",
+    "widths": "Widths",
+    "reverse": "Reverse direction"
+  },
+  "edge": {
+    "auto": "Auto",
+    "bottom": "Bottom",
+    "top": "Top"
+  },
+  "edge_tip": {
+    "auto": "Bottom if the lights sit below the screen in the Hue area, otherwise top",
+    "bottom": "Sample a band along the bottom of the screen",
+    "top": "Sample a band along the top of the screen"
+  },
+  "widths": {
+    "coverage": "Strip",
+    "equal": "Equal"
+  },
+  "widths_tip": {
+    "coverage": "Size each region by how much of the strip its channel lights (from the bridge)",
+    "equal": "Split the band evenly between channels"
+  },
+  "stop": {
+    "title": "When stopped",
+    "restore": "Restore",
+    "leave": "Leave",
+    "off": "Turn off"
+  },
+  "stop_tip": {
+    "restore": "Put the lights back the way they were before sync started",
+    "leave": "Keep the last synced colours",
+    "off": "Turn the area's lights off"
+  },
+  "settings": {
+    "start_with_shell": {
+      "label": "Start sync with the shell",
+      "description": "Start syncing as soon as Noctalia loads the bar widget."
+    }
+  }
+}
