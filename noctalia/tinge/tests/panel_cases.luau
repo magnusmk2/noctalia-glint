@@ -74,3 +74,12 @@ onClose()
 check("frame tick off", not H.frameTick)
 find(H.tree, "close").props.onClick()
 check("close button", H.closed)
+
+-- A failed refresh (bridge down) still re-reads the catalog: displays come from Wayland.
+H.files["/run/u/tinge/catalog"] = nil
+H.files["/run/u/tinge/status"] = nil
+onOpen(nil)
+H.files["/run/u/tinge/catalog"] = "v=1\noutput\tHEADLESS-1\t1600x1000\tnormal\n"
+finish(1, "tinge: bridge unreachable\n")
+check("catalog read after failed refresh", #find(H.tree, "output-select").props.options == 1)
+check("refresh error shown", find(H.tree, "message").props.text == "bridge unreachable")

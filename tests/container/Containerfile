@@ -1,0 +1,5 @@
+# Click-test desktop: headless Sway + Noctalia at the host's version (5.7.x).
+# Base: the CachyOS test desktop from noctalia-mullvad-netns (systemd, sway, grim, wtype,
+# pywayland virtual pointer); see the vault note Container-Desktop-Testing.
+FROM localhost/mullvad-netns-test:latest
+RUN pacman -Syu --noconfirm noctalia && pacman -Scc --noconfirm

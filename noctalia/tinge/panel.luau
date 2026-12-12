@@ -47,7 +47,7 @@ local function readCatalog()
   end)
 end
 
-local function run(id, argv, onOk)
+local function run(id, argv, onOk, always)
   if busy then return end
   busy = id
   message = nil
@@ -60,6 +60,7 @@ local function run(id, argv, onOk)
     elseif onOk then
       onOk(result)
     end
+    if always then always() end
     readStatus()
   end, 30000)
   if not ok then
@@ -88,9 +89,14 @@ local function card(key, title, children)
   return ui.column({ key = key, gap = 8, padding = 8, paddingH = 12, fill = "surface_container", radius = 8 * radiusScale }, body)
 end
 
+-- Label above a full-width control, for choices too wide to share a row.
+local function stacked(key, text, control)
+  return ui.column({ key = key, gap = 4 }, { label(text, 12, "on_surface"), ui.row({ align = "center" }, { control }) })
+end
+
 local function field(key, text, control)
   return ui.row({ key = key, align = "center", gap = 8 }, {
-    label(text, 12, "on_surface", { width = 96 }),
+    ui.row({ width = 92 }, { label(text, 12, "on_surface") }),
     ui.row({ flexGrow = 1, align = "center", gap = 4 }, { control }),
   })
 end
@@ -233,7 +239,7 @@ end
 
 local function lookCard()
   return card("look", tr("look.title"), {
-    field("intensity", tr("look.intensity"), choices("intensity", T.INTENSITIES, status.intensity, "intensity", function(v) set("intensity", v) end)),
+    stacked("intensity", tr("look.intensity"), choices("intensity", T.INTENSITIES, status.intensity, "intensity", function(v) set("intensity", v) end)),
     field("brightness", tr("look.brightness"), slider("brightness", "brightness", 1, 100, 1, status.brightness, "%")),
     field("saturation", tr("look.saturation"), slider("saturation", "saturation", 0, 300, 5, status.saturation, "%")),
     field("mode", tr("look.mode"), choices("mode", { "vivid", "natural" }, status.mode, "mode", function(v) set("mode", v) end)),
@@ -261,7 +267,7 @@ render = function()
     ui.glyph({ name = "bulb", size = 18, color = "primary" }),
     label(tr("title"), 16, "on_surface", { fontWeight = "bold", flexGrow = 1 }),
     ui.button({ key = "refresh", glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = tr("actions.refresh"),
-      enabled = busy == nil, onClick = function() run("refresh", T.argv(bin, "refresh"), function() readCatalog() end) end }),
+      enabled = busy == nil, onClick = function() run("refresh", T.argv(bin, "refresh"), nil, readCatalog) end }),
   }
   if closeButton then
     table.insert(header, ui.button({ key = "close", glyph = "x", variant = "ghost", controlSize = "sm", tooltip = tr("actions.close"), onClick = function() panel.close() end }))
@@ -293,7 +299,7 @@ function onOpen(_context)
   if noctalia.fileExists(runDir .. "/catalog") and noctalia.fileExists(runDir .. "/status") then
     readCatalog()
   elseif paired() then
-    run("refresh", T.argv(bin, "refresh"), function() readCatalog() end)
+    run("refresh", T.argv(bin, "refresh"), nil, readCatalog)
   end
   panel.setNeedsFrameTick(true)
 end

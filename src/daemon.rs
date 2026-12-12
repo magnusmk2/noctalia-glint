@@ -131,11 +131,13 @@ fn bridge_from(dir: &std::path::Path) -> Result<(Bridge, config::Credentials), S
     Ok((Bridge { ip: c.bridge_ip.clone(), app_key: c.app_key.clone(), pin: c.cert_sha256.clone() }, c))
 }
 
-/// Areas for the plugin's picker: `area\t<id>\t<name>\t<channels>\t<status>`.
+/// Areas and displays for the plugin's pickers:
+/// `area\t<id>\t<name>\t<channels>\t<status>` and `output\t<name>\t<WxH>\t<normal|rotated>`.
+/// Displays are written even when the bridge cannot be reached; its error is returned after.
 fn write_catalog(sh: &Shared) -> Result<(), String> {
-    let (b, _) = bridge_from(&sh.dir)?;
     let mut out = String::from("v=1\n");
-    for a in b.get("entertainment_configuration")? {
+    let areas = bridge_from(&sh.dir).and_then(|(b, _)| b.get("entertainment_configuration"));
+    for a in areas.as_deref().unwrap_or_default() {
         let name = a["metadata"]["name"].as_str().unwrap_or("?").replace(['\t', '\n'], " ");
         let n = a["channels"].as_array().map_or(0, |c| c.len());
         out.push_str(&format!("area\t{}\t{}\t{}\t{}\n", a["id"].as_str().unwrap_or(""), name, n, a["status"].as_str().unwrap_or("")));
@@ -145,7 +147,8 @@ fn write_catalog(sh: &Shared) -> Result<(), String> {
             out.push_str(&format!("output\t{}\t{}x{}\t{}\n", o.name, o.logical_w, o.logical_h, if o.transform_normal { "normal" } else { "rotated" }));
         }
     }
-    config::write_atomic(&sh.run.join("catalog"), &out, false).map_err(|e| e.to_string())
+    config::write_atomic(&sh.run.join("catalog"), &out, false).map_err(|e| e.to_string())?;
+    areas.map(|_| ())
 }
 
 pub fn run() -> Result<(), String> {

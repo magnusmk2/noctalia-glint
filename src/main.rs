@@ -215,6 +215,21 @@ fn import_huectl(path: Option<&str>) -> Result<String, String> {
     Ok(out)
 }
 
+fn area_regions(dir: &std::path::Path, s: &config::Settings) -> Result<(String, Vec<mapping::Region>), String> {
+    let c = config::load_credentials(dir)?;
+    let b = bridge::Bridge { ip: c.bridge_ip, app_key: c.app_key, pin: c.cert_sha256 };
+    let confs = b.get("entertainment_configuration")?;
+    let services = b.get("entertainment")?;
+    let conf = s.area.as_ref().and_then(|id| confs.iter().find(|c| c["id"].as_str() == Some(id))).or(confs.first()).ok_or("no areas")?;
+    let area = mapping::parse_area(conf, &services).ok_or("unreadable area")?;
+    let mut out = format!("area {} ({} channels{})\n", area.name, area.channels.len(), if area.active { ", streaming elsewhere" } else { "" });
+    let regions = mapping::resolve(&area, &s.layout);
+    for r in &regions {
+        out.push_str(&format!("  channel {} -> x {:.3}..{:.3} y {:.3}..{:.3}\n", r.channel, r.rect.x0, r.rect.x1, r.rect.y0, r.rect.y1));
+    }
+    Ok((out, regions))
+}
+
 /// Read-only diagnostics: changes no light and does not start streaming.
 fn probe() -> Result<String, String> {
     let dir = config::config_dir();
@@ -225,33 +240,25 @@ fn probe() -> Result<String, String> {
         out.push_str(&format!("display {} {}x{}{}\n", o.name, o.logical_w, o.logical_h, if o.transform_normal { "" } else { " (rotated: not supported)" }));
     }
     let output = s.output.clone().or_else(|| cap.outputs().first().map(|o| o.name.clone())).ok_or("no display")?;
-    if let Ok(c) = config::load_credentials(&dir) {
-        let b = bridge::Bridge { ip: c.bridge_ip, app_key: c.app_key, pin: c.cert_sha256 };
-        let confs = b.get("entertainment_configuration")?;
-        let services = b.get("entertainment")?;
-        let conf = s.area.as_ref().and_then(|id| confs.iter().find(|c| c["id"].as_str() == Some(id))).or(confs.first()).ok_or("no areas")?;
-        let area = mapping::parse_area(conf, &services).ok_or("unreadable area")?;
-        out.push_str(&format!("area {} ({} channels{})\n", area.name, area.channels.len(), if area.active { ", streaming elsewhere" } else { "" }));
-        let regions = mapping::resolve(&area, &s.layout);
-        for r in &regions {
-            out.push_str(&format!("  channel {} -> x {:.3}..{:.3} y {:.3}..{:.3}\n", r.channel, r.rect.x0, r.rect.x1, r.rect.y0, r.rect.y1));
+    let mut regions = Vec::new();
+    match area_regions(&dir, &s) {
+        Ok((text, r)) => {
+            out.push_str(&text);
+            regions = r;
         }
-        let union = mapping::bounds(&regions).unwrap_or(color::Rect::FULL);
-        for (label, rect) in [("full frame", color::Rect::FULL), ("sampled union", union)] {
-            let n = 30;
-            let t = Instant::now();
-            let mut size = (0, 0);
-            for _ in 0..n {
-                let c = cap.capture(&output, rect)?;
-                size = (c.view.width, c.view.height);
-                for r in &regions {
-                    std::hint::black_box(color::sample(&c.view, union.relative(r.rect), color::SampleMode::Vivid));
-                }
-            }
-            out.push_str(&format!("capture {output} {label} {}x{}: {:.2} ms/frame\n", size.0, size.1, t.elapsed().as_secs_f32() * 1000.0 / n as f32));
+        Err(e) => out.push_str(&format!("bridge: {e}\n")),
+    }
+    let union = mapping::bounds(&regions).unwrap_or(color::Rect::new(0.0, 0.8, 1.0, 1.0));
+    for (label, rect) in [("full frame", color::Rect::FULL), ("sampled band", union)] {
+        let n = 30;
+        let t = Instant::now();
+        let mut size = (0, 0);
+        for _ in 0..n {
+            let c = cap.capture(&output, rect)?;
+            size = (c.view.width, c.view.height);
+            std::hint::black_box(color::sample(&c.view, color::Rect::FULL, color::SampleMode::Vivid));
         }
-    } else {
-        out.push_str("not paired\n");
+        out.push_str(&format!("capture {output} {label} {}x{}: {:.2} ms/frame\n", size.0, size.1, t.elapsed().as_secs_f32() * 1000.0 / n as f32));
     }
     Ok(out)
 }
