@@ -41,9 +41,10 @@ fn main() -> ExitCode {
         ["daemon"] => daemon::run().map(|_| String::new()),
         ["keys"] => Ok(format!("{KEYS}\n")),
         ["status"] => Ok(status()),
-        ["pair", "--ip", ip] => pair(ip),
-        ["import-huectl"] => import_huectl(None),
-        ["import-huectl", path] => import_huectl(Some(path)),
+        // Tell a running daemon to re-read credentials and settings (best effort).
+        ["pair", "--ip", ip] => pair(ip).inspect(|_| drop(request("refresh"))),
+        ["import-huectl"] => import_huectl(None).inspect(|_| drop(request("refresh"))),
+        ["import-huectl", path] => import_huectl(Some(path)).inspect(|_| drop(request("refresh"))),
         ["probe"] => probe(),
         [cmd @ ("start" | "stop" | "toggle" | "identify" | "refresh" | "quit")] => control(cmd, *cmd != "stop" && *cmd != "quit"),
         ["set", key, value @ ..] if !value.is_empty() => control(&format!("set {key} {}", value.join(" ")), true),

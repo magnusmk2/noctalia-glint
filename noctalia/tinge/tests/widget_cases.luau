@@ -1,6 +1,7 @@
 H.files["/run/u/tinge/status"] = STATUS_LIVE
 update()
 check("polls live fast", H.interval == 250)
+check("publishes active for the Control Center tile", H.state["tinge.active"] == true)
 check("three swatches", find(H.tree, "sw3") ~= nil and find(H.tree, "sw3").props.fill == "#0000ff")
 check("tooltip has area", H.tooltip[2].value == "Office")
 
@@ -33,6 +34,7 @@ check("error notified", H.notices[#H.notices][2] == "Office is already streaming
 H.files["/run/u/tinge/status"] = STATUS_IDLE
 update()
 check("idle polls slow", H.interval == 2000 and find(H.tree, "sw1") == nil)
+check("publishes inactive for the Control Center tile", H.state["tinge.active"] == false)
 
 H.files["/run/u/tinge/status"] = nil
 update()

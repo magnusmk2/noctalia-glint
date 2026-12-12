@@ -50,11 +50,12 @@ def run(words):
     pointer.motion_absolute(now(), x, y, width, height)
     frame()
     time.sleep(0.15)
-    if action == "click":
-        pointer.button(now(), BTN_LEFT, 1)
+    if action in ("click", "rclick"):
+        button = BTN_LEFT if action == "click" else 0x111  # BTN_RIGHT
+        pointer.button(now(), button, 1)
         frame()
         time.sleep(0.08)
-        pointer.button(now(), BTN_LEFT, 0)
+        pointer.button(now(), button, 0)
         frame()
     elif action == "scroll":
         steps = int(words[3])

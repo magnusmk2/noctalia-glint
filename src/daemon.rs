@@ -299,7 +299,14 @@ fn handle(sh: &Arc<Shared>, conn: UnixStream) -> bool {
             sh.write_status();
             reply(Ok(std::fs::read_to_string(sh.run.join("status")).unwrap_or_default()))
         }
-        ["refresh"] => reply(write_catalog(sh).map(|_| String::new())),
+        ["refresh"] => {
+            // Re-read settings too: `pair` and `import-huectl` write them outside the daemon.
+            *sh.settings.lock().unwrap() = config::load_settings(&sh.dir);
+            sh.rev.fetch_add(1, Ordering::SeqCst);
+            let res = write_catalog(sh).map(|_| String::new());
+            sh.write_status();
+            reply(res)
+        }
         ["set", key, value @ ..] => {
             let value = value.join(" ");
             let res = {

@@ -1,12 +1,17 @@
 -- Host stubs for running widget.luau / panel.luau under plain luau. Records UI trees,
 -- commands, notifications and file reads so cases can assert on effects.
-H = { files = { ["/h/.local/bin/tinge"] = "bin" }, runs = {}, notices = {}, tree = nil, tooltip = nil, interval = nil, frameTick = false, config = {}, osd = nil, closed = false }
+H = { files = { ["/h/.local/bin/tinge"] = "bin" }, state = {}, runs = {}, notices = {}, tree = nil, tooltip = nil, interval = nil, frameTick = false, config = {}, osd = nil, closed = false }
 
 local function node(kind) return function(props, children) return { kind = kind, props = props or {}, children = children or {} } end end
 ui = {}
-for _, k in { "column", "row", "scroll", "box", "label", "glyph", "button", "select", "slider", "toggle", "spacer", "separator" } do ui[k] = node(k) end
+for _, k in { "column", "row", "scroll", "box", "label", "glyph", "button", "select", "slider", "toggle", "input", "spacer", "separator" } do ui[k] = node(k) end
 
 noctalia = {
+  state = {
+    get = function(k) return H.state[k] end,
+    set = function(k, v) H.state[k] = v end,
+    watch = function() end,
+  },
   tr = function(key, subst)
     local s = key
     if subst then for k, v in pairs(subst) do s ..= " " .. k .. "=" .. tostring(v) end end

@@ -5,7 +5,7 @@ set -e
 H=~tester
 P=$H/.local/share/noctalia/plugins/magnus-tinge
 rm -rf $P; mkdir -p $P $H/.local/bin $H/.config/sway $H/.config/noctalia $H/.config/tinge
-(cd /plugin && cp -r plugin.toml README.md tinge.luau widget.luau panel.luau translations $P/)
+(cd /plugin && cp -r plugin.toml README.md tinge.luau widget.luau panel.luau shortcut.luau translations $P/)
 install -m755 /dist/tinge $H/.local/bin/tinge
 printf 'bridge_ip = "192.0.2.1"\napp_key = "test"\nclient_key = "00"\n' > $H/.config/tinge/bridge.toml
 chmod 600 $H/.config/tinge/bridge.toml

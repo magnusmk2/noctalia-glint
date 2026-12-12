@@ -20,6 +20,10 @@ default = false
 id = "status"
 entry = "widget.luau"
 
+[[shortcut]]
+id = "toggle"
+entry = "shortcut.luau"
+
 [[panel]]
 id = "panel"
 entry = "panel.luau"

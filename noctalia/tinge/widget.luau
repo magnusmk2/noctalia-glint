@@ -54,7 +54,10 @@ local function poll()
   local function done(contents)
     inFlight = false
     status = T.parseStatus(contents)
-    noctalia.setUpdateInterval(if T.isActive(status) then LIVE_MS else IDLE_MS)
+    local active = T.isActive(status)
+    -- The Control Center tile has no tick of its own; it watches this.
+    if noctalia.state.get("tinge.active") ~= active then noctalia.state.set("tinge.active", active) end
+    noctalia.setUpdateInterval(if active then LIVE_MS else IDLE_MS)
     paint()
   end
   if not noctalia.readFileAsync(statusPath, done) then done((noctalia.readFile(statusPath))) end

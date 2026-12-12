@@ -15,6 +15,7 @@ local areas, outputs = {}, {}
 local draft = {} -- slider values while dragging
 local busy = nil -- id of the running command
 local message = nil
+local pairIp = ""
 local radiusScale = 1
 local closeButton = true
 local sinceRead = 0
@@ -196,12 +197,36 @@ local function heroCard()
   })
 end
 
+local function pairIpTrimmed(): string return (string.gsub(pairIp, "^%s*(.-)%s*$", "%1")) end
+
+local function pair()
+  if pairIpTrimmed() == "" then return end
+  run("pair", T.argv(bin, "pair", "--ip", pairIpTrimmed()), function() readCatalog() end)
+end
+
 local function pairingCard()
-  local children = { label(tr("pair.body"), 12, "on_surface_variant", { maxLines = 4 }) }
+  local children = {
+    label(tr("pair.body"), 12, "on_surface_variant", { maxLines = 4 }),
+    ui.row({ key = "pair-row", gap = 6, align = "center" }, {
+      ui.input({
+        key = "pair-ip", value = pairIp, placeholder = tr("pair.ip_placeholder"), controlSize = "sm", flexGrow = 1,
+        onChange = function(v)
+          local wasEmpty = pairIpTrimmed() == ""
+          pairIp = v or ""
+          if wasEmpty ~= (pairIpTrimmed() == "") then render() end
+        end,
+        onSubmit = function(v) pairIp = v or pairIp; pair() end,
+      }),
+      ui.button({
+        key = "pair-button", text = tr("pair.button"), glyph = if busy == "pair" then "loader-2" else "plug-connected",
+        variant = "primary", controlSize = "sm", enabled = busy == nil and pairIpTrimmed() ~= "", onClick = pair,
+      }),
+    }),
+  }
   if noctalia.fileExists(huectlConfig) then
     table.insert(children, ui.button({
       key = "import", text = tr("pair.import"), glyph = if busy == "import" then "loader-2" else "link",
-      variant = "primary", controlSize = "sm", enabled = busy == nil,
+      variant = "outline", controlSize = "sm", enabled = busy == nil,
       onClick = function() run("import", T.argv(bin, "import-huectl"), function() readCatalog() end) end,
     }))
   end

@@ -68,6 +68,13 @@ bridge --link
 check "pair succeeds with the link button" t pair --ip 127.0.0.1
 check "credentials are mode 600" [ "$($U stat -c %a $CFG/bridge.toml)" = 600 ]
 check "certificate pinned at pairing" $U grep -q "$(fb cert)" $CFG/bridge.toml
+t refresh >/dev/null
+t set brightness 77 >/dev/null
+$U sed -i 's/^brightness = .*/brightness = 64/' $CFG/config.toml
+t pair --ip 127.0.0.1 >/dev/null
+check "pairing tells a running daemon (status paired)" [ "$(st paired)" = 1 ]
+check "settings written outside the daemon are reloaded" [ "$(st brightness)" = 64 ]
+t set brightness 100 >/dev/null
 
 # ── Sync: mapping and colours ──────────────────────────────────────────────
 bg 0 0.375:ff0000 0.8125:00ff00 1:0000ff

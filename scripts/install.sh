@@ -40,7 +40,7 @@ install -D -m 644 "$repo/packaging/tinge.service" "$unit"
 systemctl --user daemon-reload
 rm -rf "$plugin.new"
 mkdir -p "$plugin.new"
-(cd "$repo/noctalia/tinge" && cp -r plugin.toml README.md tinge.luau widget.luau panel.luau translations "$plugin.new/")
+(cd "$repo/noctalia/tinge" && cp -r plugin.toml README.md tinge.luau widget.luau panel.luau shortcut.luau translations "$plugin.new/")
 [ -f "$repo/noctalia/tinge/thumbnail.webp" ] && cp "$repo/noctalia/tinge/thumbnail.webp" "$plugin.new/"
 rm -rf "$plugin"
 mv "$plugin.new" "$plugin"
