@@ -22,12 +22,18 @@ use std::time::{Duration, Instant};
 const APP_KEY: &str = "test-app-key";
 const PSK: [u8; 16] = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff];
 const AREA: &str = "00000000-0000-4000-8000-0000000000aa";
+/// A second area: one channel on a single-segment bulb.
+const AREA2: &str = "00000000-0000-4000-8000-0000000000ab";
+const SVC2: &str = "00000000-0000-4000-8000-0000000000e2";
 const SVC: &str = "00000000-0000-4000-8000-0000000000e1";
 const LIGHT: &str = "00000000-0000-4000-8000-0000000000f1";
 
 #[derive(Default)]
 struct St {
     active: bool,
+    active2: bool,
+    /// Area id of the last decoded packet.
+    last_area: String,
     packets: u64,
     bad: u64,
     last: String,
@@ -53,12 +59,24 @@ fn area(active: bool) -> Value {
     })
 }
 
+fn area2(active: bool) -> Value {
+    json!({
+        "id": AREA2, "type": "entertainment_configuration", "metadata": {"name": "Bulb corner"},
+        "configuration_type": "screen", "status": if active { "active" } else { "inactive" },
+        "light_services": [],
+        "channels": [{"channel_id": 0, "position": {"x": 0.0, "y": 0.5, "z": 0.0}, "members": [{"service": {"rid": SVC2, "rtype": "entertainment"}, "index": 0}]}]
+    })
+}
+
 fn services() -> Value {
     let segs: Vec<Value> = [(0, 1), (1, 2), (3, 3), (6, 4), (10, 3), (13, 2), (15, 1)]
         .iter()
         .map(|(s, l)| json!({"start": s, "length": l}))
         .collect();
-    json!([{"id": SVC, "type": "entertainment", "renderer": true, "segments": {"configurable": false, "max_segments": 10, "segments": segs}}])
+    json!([
+        {"id": SVC, "type": "entertainment", "renderer": true, "segments": {"configurable": false, "max_segments": 10, "segments": segs}},
+        {"id": SVC2, "type": "entertainment", "renderer": true, "segments": {"configurable": false, "max_segments": 1, "segments": [{"start": 0, "length": 1}]}}
+    ])
 }
 
 fn reply(status: u16, body: &Value) -> Vec<u8> {
@@ -83,6 +101,7 @@ fn handle_http(req: &str, st: &Mutex<St>, link: bool) -> Vec<u8> {
         return reply(403, &json!({"errors": [{"description": "unauthorized user"}], "data": []}));
     }
     let area_path = format!("/clip/v2/resource/entertainment_configuration/{AREA}");
+    let area2_path = format!("/clip/v2/resource/entertainment_configuration/{AREA2}");
     let light_path = format!("/clip/v2/resource/light/{LIGHT}");
     if path == light_path {
         if method == "GET" {
@@ -98,7 +117,21 @@ fn handle_http(req: &str, st: &Mutex<St>, link: bool) -> Vec<u8> {
         }
     }
     match (method, path) {
-        ("GET", "/clip/v2/resource/entertainment_configuration") => reply(200, &json!({"errors": [], "data": [area(st.lock().unwrap().active)]})),
+        ("GET", "/clip/v2/resource/entertainment_configuration") => {
+            let s = st.lock().unwrap();
+            reply(200, &json!({"errors": [], "data": [area(s.active), area2(s.active2)]}))
+        }
+        ("GET", p) if p == area2_path => reply(200, &json!({"errors": [], "data": [area2(st.lock().unwrap().active2)]})),
+        ("PUT", p) if p == area2_path => {
+            let v: Value = serde_json::from_str(body).unwrap_or_default();
+            let mut s = st.lock().unwrap();
+            match v["action"].as_str() {
+                Some("start") => { s.active2 = true; s.starts += 1; s.last_packet = Some(Instant::now()); }
+                Some("stop") => { s.active2 = false; s.stops += 1; }
+                _ => return reply(400, &json!({"errors": [{"description": "bad action"}], "data": []})),
+            }
+            reply(200, &json!({"errors": [], "data": [{"rid": AREA2, "rtype": "entertainment_configuration"}]}))
+        }
         ("GET", p) if p == area_path => reply(200, &json!({"errors": [], "data": [area(st.lock().unwrap().active)]})),
         ("GET", "/clip/v2/resource/entertainment") => reply(200, &json!({"errors": [], "data": services()})),
         ("PUT", p) if p == area_path => {
@@ -116,15 +149,20 @@ fn handle_http(req: &str, st: &Mutex<St>, link: bool) -> Vec<u8> {
 }
 
 /// Decode one HueStream datagram into "id:r,g,b" (8-bit) entries; None when malformed.
-fn decode(p: &[u8]) -> Option<String> {
-    if p.len() < 52 || &p[..9] != b"HueStream" || p[9..11] != [2, 0] || p[14] != 0 || &p[16..52] != AREA.as_bytes() {
+fn decode(p: &[u8]) -> Option<(String, String)> {
+    if p.len() < 52 || &p[..9] != b"HueStream" || p[9..11] != [2, 0] || p[14] != 0 {
+        return None;
+    }
+    let area = std::str::from_utf8(&p[16..52]).ok()?.to_string();
+    if area != AREA && area != AREA2 {
         return None;
     }
     let body = &p[52..];
     if body.is_empty() || !body.len().is_multiple_of(7) {
         return None;
     }
-    Some(
+    Some((
+        area,
         body.chunks(7)
             .map(|c| {
                 let v = |i: usize| u16::from_be_bytes([c[i], c[i + 1]]) >> 8;
@@ -132,7 +170,7 @@ fn decode(p: &[u8]) -> Option<String> {
             })
             .collect::<Vec<_>>()
             .join(" "),
-    )
+    ))
 }
 
 fn dtls_loop(port: u16, st: Arc<Mutex<St>>) {
@@ -166,7 +204,12 @@ fn dtls_loop(port: u16, st: Arc<Mutex<St>>) {
                 Ok(n) => {
                     let mut s = st.lock().unwrap();
                     match decode(&p[..n]) {
-                        Some(d) if s.active => { s.packets += 1; s.last = d; s.last_packet = Some(Instant::now()); }
+                        Some((area, d)) if (area == AREA && s.active) || (area == AREA2 && s.active2) => {
+                            s.packets += 1;
+                            s.last = d;
+                            s.last_area = area;
+                            s.last_packet = Some(Instant::now());
+                        }
                         _ => s.bad += 1,
                     }
                 }
@@ -219,11 +262,13 @@ fn main() {
             {
                 let mut s = st.lock().unwrap();
                 // A real bridge drops an area after ~10 s without stream data.
-                if s.active && s.last_packet.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
+                if (s.active || s.active2) && s.last_packet.is_some_and(|t| t.elapsed() > Duration::from_secs(10)) {
                     s.active = false;
+                    s.active2 = false;
                 }
-                let text = format!("status={}\npackets={}\nbad={}\nstarts={}\nstops={}\nlast={}\nlight_puts={}\nlast_light_put={}\ncert={fp}\n",
-                    if s.active { "active" } else { "inactive" }, s.packets, s.bad, s.starts, s.stops, s.last, s.light_puts, s.last_light_put);
+                let text = format!("status={}\nstatus2={}\nlast_area={}\npackets={}\nbad={}\nstarts={}\nstops={}\nlast={}\nlight_puts={}\nlast_light_put={}\ncert={fp}\n",
+                    if s.active { "active" } else { "inactive" }, if s.active2 { "active" } else { "inactive" }, s.last_area,
+                    s.packets, s.bad, s.starts, s.stops, s.last, s.light_puts, s.last_light_put);
                 let _ = std::fs::write(&stats, text);
             }
             std::thread::sleep(Duration::from_millis(200));

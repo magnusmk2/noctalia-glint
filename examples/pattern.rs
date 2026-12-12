@@ -1,6 +1,7 @@
 //! Test pattern on the background layer of the first output (for capture tests).
-//! pattern BAR STOP:RRGGBB [STOP:RRGGBB ...]   stops are right edges 0..1; BAR is the
-//! black letterbox height as a fraction. Runs until killed.
+//! pattern BAR [top=F:RRGGBB] [bottom=F:RRGGBB] STOP:RRGGBB [STOP:RRGGBB ...]
+//! Stops are right edges 0..1 of vertical stripes; BAR is the black letterbox height as a
+//! fraction; top/bottom paint a solid band of that height over the stripes. Runs until killed.
 
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -34,12 +35,23 @@ wayland_client::delegate_noop!(S: ignore shell::ZwlrLayerShellV1);
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let bar: f32 = a[0].parse().unwrap();
+    let hex = |c: &str| {
+        let v = u32::from_str_radix(c, 16).unwrap();
+        [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    };
+    let band = |key: &str| {
+        a[1..].iter().find_map(|s| s.strip_prefix(key)).map(|s| {
+            let (f, c) = s.split_once(':').unwrap();
+            (f.parse::<f32>().unwrap(), hex(c))
+        })
+    };
+    let (top, bottom) = (band("top="), band("bottom="));
     let stops: Vec<(f32, [u8; 3])> = a[1..]
         .iter()
+        .filter(|s| !s.contains('='))
         .map(|s| {
             let (p, c) = s.split_once(':').unwrap();
-            let v = u32::from_str_radix(c, 16).unwrap();
-            (p.parse().unwrap(), [(v >> 16) as u8, (v >> 8) as u8, v as u8])
+            (p.parse().unwrap(), hex(c))
         })
         .collect();
     let conn = Connection::connect_to_env().unwrap();
@@ -68,8 +80,13 @@ fn main() {
     for y in 0..h {
         let black = (y as f32) < bar * h as f32 || (y as f32) >= h as f32 - bar * h as f32;
         for x in 0..w {
+            let fy = y as f32 / h as f32;
             let c = if black {
                 [0, 0, 0]
+            } else if let Some((_, c)) = top.filter(|(f, _)| fy < *f) {
+                c
+            } else if let Some((_, c)) = bottom.filter(|(f, _)| fy >= 1.0 - *f) {
+                c
             } else {
                 stops.iter().find(|(p, _)| (x as f32) < p * w as f32 || *p >= 1.0).map(|s| s.1).unwrap_or([0, 0, 0])
             };

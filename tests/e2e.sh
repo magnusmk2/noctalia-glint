@@ -59,6 +59,8 @@ bridge() {
 wait_state() { for _ in $(seq 60); do [ "$(st state)" = "$1" ] && return 0; sleep 0.2; done; return 1; }
 unpin() { $U sed -i '/^cert_sha256/d' $CFG/bridge.toml; }
 t() { $U $TE $T "$@"; }
+# swaymsg with the real socket (sway names it sway-ipc.<uid>.<pid>.sock).
+sw() { $U sh -c 'SWAYSOCK=$(ls /run/user/1000/sway-ipc.*.sock | head -1) exec swaymsg "$@"' sh "$@"; }
 
 # ── Pairing ────────────────────────────────────────────────────────────────
 bridge
@@ -110,6 +112,140 @@ t set black_bars off >/dev/null; sleep 1
 expect_chan "without detection the band samples the black bar" 2 0 0 0
 t set black_bars on >/dev/null
 
+# ── Every remaining option, checked by its effect at the bridge ────────────
+STRIPES="0.375:ff0000 0.8125:00ff00 1:0000ff"
+bg 0 $STRIPES
+rgb() { chan "$1"; }
+# max |a-b| over components of two "r g b" strings
+same() { set -- $1 $2; [ $(( ($1-$4)*($1-$4) <= 9 && ($2-$5)*($2-$5) <= 9 && ($3-$6)*($3-$6) <= 9 )) = 1 ]; }
+
+t set widths equal >/dev/null; sleep 1
+check "widths equal splits the band evenly" [ "$(st widths)" = "0.3333,0.3333,0.3333" ]
+t set widths coverage >/dev/null
+
+t set channels single >/dev/null; sleep 1
+check "status reports channels=single" [ "$(st channels)" = single ]
+check "single colour: left and right channel get the same colour" same "$(rgb 2)" "$(rgb 0)"
+check "single colour: centre channel too" same "$(rgb 1)" "$(rgb 0)"
+set -- $(rgb 1)
+check "single colour mixes the whole band (red, green and blue all present)" test "$1" -gt 60 -a "$2" -gt 60 -a "$3" -gt 40
+t set channels each >/dev/null; sleep 1
+expect_chan "channels each restores per-channel colours" 2 255 0 0
+out=$(t set channels both 2>&1); check "invalid channels value is refused" grep -q "not each or single" <<<"$out"
+
+t set saturation 0 >/dev/null; sleep 1
+set -- $(rgb 2)
+check "saturation 0 turns output grey" test $(( ($1-$2)*($1-$2) < 100 && ($2-$3)*($2-$3) < 100 )) = 1
+t set saturation 100 >/dev/null
+
+bg 0 0.375:808080 0.8125:00ff00 1:0000ff
+set -- $(rgb 2); g100=$1
+t set gamma 200 >/dev/null; sleep 1
+set -- $(rgb 2); g200=$1
+check "gamma 200 darkens mid-tones ($g100 -> $g200)" test "$g200" -lt $((g100 - 20))
+t set gamma 100 >/dev/null
+
+bg 0 0.1875:ff0000 0.375:808080 0.8125:00ff00 1:0000ff
+set -- $(rgb 2); nat=$(( $1 - $2 ))
+t set mode vivid >/dev/null; sleep 1
+set -- $(rgb 2); viv=$(( $1 - $2 ))
+check "vivid mode favours the saturated colour (red-green $nat -> $viv)" test "$viv" -gt $((nat + 20))
+t set mode natural >/dev/null
+
+bg 0 top=0.2:ffff00 $STRIPES
+expect_chan "edge bottom samples the bottom band" 2 255 0 0
+t set edge top >/dev/null; sleep 1
+expect_chan "edge top samples the top band" 2 255 255 0
+t set edge auto >/dev/null; sleep 1
+expect_chan "edge auto picks bottom for lights below the screen" 2 255 0 0
+
+bg 0 bottom=0.1:ffffff $STRIPES
+t set depth 10 >/dev/null; sleep 1
+expect_chan "depth 10 samples only the bottom 10%" 2 255 255 255
+t set depth 20 >/dev/null; sleep 1
+set -- $(rgb 2)
+check "depth 20 also takes in the picture above" test "$1" -gt 200 -a "$2" -lt 230
+bg 0 $STRIPES
+
+t set fps 15 >/dev/null; sleep 2.5
+check "fps 15 applies live (measured $(st fps))" awk -v f="$(st fps)" 'BEGIN { exit !(f > 11 && f < 17) }'
+t set fps 30 >/dev/null; sleep 2.5
+check "fps 30 applies live (measured $(st fps))" awk -v f="$(st fps)" 'BEGIN { exit !(f > 24 && f < 33) }'
+
+# Smoothing: time until the left channel settles on a new colour.
+settle() {
+  $U sh -c 'systemctl --user stop pattern 2>/dev/null; systemctl --user reset-failed pattern 2>/dev/null'
+  $U systemd-run -q --user --unit=pattern -E WAYLAND_DISPLAY=wayland-1 /dist/pattern 0 1:0000ff
+  $U sh -c 'start=$(date +%s%N); for i in $(seq 100); do l=$(grep "^last=" /tmp/fb.stats | cut -d= -f2- | tr " " "\n" | grep "^2:" | cut -d: -f2); r=${l%%,*}; b=${l##*,}; if [ "$r" -lt 20 ] && [ "$b" -gt 230 ]; then echo $(( ($(date +%s%N) - start) / 1000000 )); exit; fi; sleep 0.05; done; echo 99999'
+}
+unsettle() { bg 0 $STRIPES; }
+t set intensity instant >/dev/null; sleep 0.5
+fast=$(settle); unsettle
+t set intensity subtle >/dev/null; sleep 0.5
+slow=$(settle); unsettle
+t set intensity instant >/dev/null
+check "instant follows a cut quickly (${fast} ms)" test "$fast" -lt 800
+check "subtle smooths: settles later than instant (${slow} ms vs ${fast} ms)" test "$slow" -gt $((fast + 250)) -a "$slow" -lt 99999
+
+# Rotated outputs: the pattern is drawn as displayed; channels must still map left to right.
+for tf in 90 180 270 flipped flipped-90 flipped-180 flipped-270; do
+  sw -q output HEADLESS-1 transform $tf
+  bg 0 top=0.5:ffffff $STRIPES; sleep 0.5
+  check "transform $tf is really applied" grep -q "\"transform\": \"$tf\"" <<<"$(sw -t get_outputs)"
+  ok_all=1
+  for spec in "2 255 0 0" "1 0 255 0" "0 0 0 255"; do set -- $spec; c=$(rgb $1); near $2 $3 $4 $c || ok_all=0; done
+  check "transform $tf: bottom band still red, green, blue left to right" [ $ok_all = 1 ]
+done
+sw -q output HEADLESS-1 transform normal
+bg 0 $STRIPES
+out=$(t probe HEADLESS-1 2>&1)
+check "probe samples each channel region of a named display" grep -q "sample channel 2 .* -> #ff0000" <<<"$out"
+
+# Outputs: switch live to a second display, then lose it.
+sw -q create_output; sleep 1
+t set output HEADLESS-2 >/dev/null; sleep 1.5
+check "output switches live to a display plugged in after sync started" [ "$(st output)" = HEADLESS-2 ]
+set -- $(rgb 2)
+check "a different display gives different colours" test ! "$1 $2 $3" = "255 0 0"
+t set output HEADLESS-1 >/dev/null; sleep 1.5
+expect_chan "switching back restores the picture" 2 255 0 0
+t set output HEADLESS-9 >/dev/null; sleep 1
+check "an unknown display is reported and sync carries on" test "$(st state)" = streaming -a "$(st output)" = HEADLESS-1
+check "the report names the display" grep -q "HEADLESS-9 not found" <<<"$(st message)"
+t set output HEADLESS-1 >/dev/null
+t refresh >/dev/null
+cat_=$($U cat /run/user/1000/glint/catalog)
+check "catalog lists both areas" grep -q "Bulb corner" <<<"$cat_"
+check "catalog lists every display with its transform" grep -q $'output\tHEADLESS-2\t' <<<"$cat_"
+
+# Areas: switch live, deleted area.
+AREA2=00000000-0000-4000-8000-0000000000ab
+t set area $AREA2 >/dev/null
+check "area switch restarts on the new area" wait_state streaming
+sleep 1
+check "packets now go to the second area" [ "$(fb last_area)" = $AREA2 ]
+check "the first area was released" [ "$(fb status)" = inactive ]
+set -- $(rgb 0)
+check "single-channel area samples the box around its light (mostly green: $1 $2 $3)" test "$2" -gt 200 -a "$2" -gt $(( $1 * 2 )) -a "$3" -lt 30
+t set area 00000000-0000-4000-8000-0000000000aa >/dev/null; wait_state streaming; sleep 1
+check "switching back releases the second area" [ "$(fb status2)" = inactive ]
+t stop >/dev/null; wait_state idle
+t set area 00000000-0000-4000-8000-0000000000ff >/dev/null
+t start >/dev/null; wait_state error
+check "a deleted area is reported" grep -q "no longer exists" <<<"$(st message)"
+t set area 00000000-0000-4000-8000-0000000000aa >/dev/null
+
+# Capture failure: the chosen display disappears.
+t set output HEADLESS-2 >/dev/null
+t start >/dev/null; wait_state streaming
+sw -q output HEADLESS-2 unplug
+for _ in $(seq 75); do [ "$(st state)" = error ] && break; sleep 0.2; done
+check "a lost display stops sync with an error" grep -q -i "capture\|display" <<<"$(st message)"
+check "and releases the area" [ "$(fb status)" = inactive ]
+t stop >/dev/null
+check "stop clears the error back to idle" test "$(st state)" = idle -a -z "$(st message)"
+t set output HEADLESS-1 >/dev/null
+
 # ── Stop behaviours ────────────────────────────────────────────────────────
 t stop >/dev/null
 check "stop returns to idle" wait_state idle
@@ -145,6 +281,20 @@ stops=$(fb stops)
 $U systemctl --user stop glint.service; sleep 0.5
 check "SIGTERM releases the area" test "$(fb status)" = inactive -a "$(fb stops)" -gt "$stops"
 check "socket removed on exit" sh -c "! $U test -e /run/user/1000/glint/control.sock"
+
+# ── Import, quit ───────────────────────────────────────────────────────────
+$U sh -c 'cat > /tmp/huectl.json <<X
+{"bridge_ip": "127.0.0.1", "app_key": "test-app-key", "client_key": "00112233445566778899aabbccddeeff",
+ "sync_saturation": 1.6, "sync_fps": 24, "sync_output": "HEADLESS-1"}
+X'
+t refresh >/dev/null
+t import-huectl /tmp/huectl.json >/dev/null
+check "import-huectl carries settings into a running daemon" test "$(st saturation)" = 160 -a "$(st set_fps)" = 24
+check "imported credentials are private" [ "$($U stat -c %a $CFG/bridge.toml)" = 600 ]
+t start >/dev/null; wait_state streaming
+t quit >/dev/null; sleep 1
+check "quit stops sync and exits" sh -c "! $U pgrep -x glint" 
+check "quit releases the area" [ "$(fb status)" = inactive ]
 
 podman rm -f $CT >/dev/null
 echo "e2e: $pass passed, $fail failed"

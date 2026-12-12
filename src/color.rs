@@ -25,6 +25,9 @@ pub struct FrameView<'a> {
     pub stride: u32,
     pub format: PixelFormat,
     pub y_invert: bool,
+    /// Output transform (wl_output values). The compositor hands over pixels in the
+    /// output's native orientation; sampling coordinates are logical (as displayed).
+    pub transform: u32,
 }
 
 /// Normalised rectangle, 0..1 in both axes, x0 < x1 and y0 < y1.
@@ -127,22 +130,45 @@ impl FrameView<'_> {
         }
     }
 
-    /// Visit up to `nx` by `ny` evenly spaced pixel centres inside `rect`.
+    /// Width and height as displayed: swapped for 90/270-degree transforms.
+    pub fn logical_size(&self) -> (u32, u32) {
+        if self.transform % 2 == 1 { (self.height, self.width) } else { (self.width, self.height) }
+    }
+
+    /// Buffer pixel holding logical (displayed) pixel (x, y).
+    #[inline]
+    pub fn to_buffer(&self, x: u32, y: u32) -> (u32, u32) {
+        let (w, h) = (self.width - 1, self.height - 1);
+        match self.transform {
+            1 => (y, h - x),
+            2 => (w - x, h - y),
+            3 => (w - y, x),
+            4 => (w - x, y),
+            5 => (y, x),
+            6 => (x, h - y),
+            7 => (w - y, h - x),
+            _ => (x, y),
+        }
+    }
+
+    /// Visit up to `nx` by `ny` evenly spaced pixel centres inside `rect` (logical).
     fn grid(&self, rect: Rect, nx: u32, ny: u32, mut f: impl FnMut([u8; 3])) {
-        if self.width == 0 || self.height == 0 {
+        let (lw, lh) = self.logical_size();
+        if lw == 0 || lh == 0 {
             return;
         }
-        let px0 = rect.x0 * self.width as f32;
-        let py0 = rect.y0 * self.height as f32;
-        let pw = (rect.w() * self.width as f32).max(1.0);
-        let ph = (rect.h() * self.height as f32).max(1.0);
+        let px0 = rect.x0 * lw as f32;
+        let py0 = rect.y0 * lh as f32;
+        let pw = (rect.w() * lw as f32).max(1.0);
+        let ph = (rect.h() * lh as f32).max(1.0);
         let nx = nx.clamp(1, (pw as u32).max(1));
         let ny = ny.clamp(1, (ph as u32).max(1));
         for j in 0..ny {
-            let y = ((py0 + (j as f32 + 0.5) * ph / ny as f32) as u32).min(self.height - 1);
+            let y = ((py0 + (j as f32 + 0.5) * ph / ny as f32) as u32).min(lh - 1);
             for i in 0..nx {
-                let x = ((px0 + (i as f32 + 0.5) * pw / nx as f32) as u32).min(self.width - 1);
-                f(self.rgb8(x, y));
+                let x = ((px0 + (i as f32 + 0.5) * pw / nx as f32) as u32).min(lw - 1);
+                let (bx, by) = self.to_buffer(x, y);
+                f(self.rgb8(bx, by));
             }
         }
     }
@@ -298,7 +324,7 @@ mod tests {
         ];
         for (format, px) in cases {
             let data = solid(4, 4, px);
-            let f = FrameView { data: &data, width: 4, height: 4, stride: 16, format, y_invert: false };
+            let f = FrameView { data: &data, width: 4, height: 4, stride: 16, format, y_invert: false, transform: 0 };
             assert_eq!(f.rgb8(1, 2), [255, 0, 0], "{format:?}");
         }
     }
@@ -313,7 +339,7 @@ mod tests {
                 data.extend_from_slice(if y < 4 { &[255, 0, 0, 0] } else { &[0, 0, 255, 0] });
             }
         }
-        let mut f = FrameView { data: &data, width: w, height: h, stride: w * 4, format: PixelFormat::Xbgr8888, y_invert: false };
+        let mut f = FrameView { data: &data, width: w, height: h, stride: w * 4, format: PixelFormat::Xbgr8888, y_invert: false, transform: 0 };
         let top = sample(&f, Rect::new(0.0, 0.0, 1.0, 0.5), SampleMode::Natural);
         assert!(top.r > 0.99 && top.b < 0.01);
         f.y_invert = true;
@@ -333,7 +359,7 @@ mod tests {
                 data.extend_from_slice(if x < 2 && y < 8 { &[0, 200, 0, 0] } else { &[120, 120, 120, 0] });
             }
         }
-        let f = FrameView { data: &data, width: w, height: h, stride: w * 4, format: PixelFormat::Xbgr8888, y_invert: false };
+        let f = FrameView { data: &data, width: w, height: h, stride: w * 4, format: PixelFormat::Xbgr8888, y_invert: false, transform: 0 };
         let nat = sample(&f, Rect::FULL, SampleMode::Natural);
         let viv = sample(&f, Rect::FULL, SampleMode::Vivid);
         assert!(viv.g / (viv.r + 1e-6) > 3.0 * nat.g / nat.r);
@@ -394,6 +420,24 @@ mod tests {
         let back = outer.place(rel);
         for (a, b) in [(back.x0, inner.x0), (back.y0, inner.y0), (back.x1, inner.x1), (back.y1, inner.y1)] {
             assert!((a - b).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn every_transform_maps_each_logical_pixel_to_one_buffer_pixel() {
+        let data = vec![0u8; 5 * 3 * 4];
+        for t in 0..8 {
+            let f = FrameView { data: &data, width: 5, height: 3, stride: 20, format: PixelFormat::Xbgr8888, y_invert: false, transform: t };
+            let (lw, lh) = f.logical_size();
+            assert_eq!((lw, lh), if t % 2 == 1 { (3, 5) } else { (5, 3) });
+            let mut seen = std::collections::HashSet::new();
+            for y in 0..lh {
+                for x in 0..lw {
+                    let (bx, by) = f.to_buffer(x, y);
+                    assert!(bx < 5 && by < 3, "transform {t}: ({x},{y}) -> ({bx},{by})");
+                    assert!(seen.insert((bx, by)), "transform {t} maps two pixels to ({bx},{by})");
+                }
+            }
         }
     }
 }

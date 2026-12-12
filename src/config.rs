@@ -55,6 +55,8 @@ pub struct Settings {
     pub black_bars: bool,
     pub on_stop: OnStop,
     pub layout: Layout,
+    /// One colour (the whole band) on every channel instead of one region per channel.
+    pub single: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +80,7 @@ impl Default for Settings {
             black_bars: true,
             on_stop: OnStop::Restore,
             layout: Layout::default(),
+            single: false,
         }
     }
 }
@@ -132,6 +135,13 @@ impl Settings {
             "depth" => self.layout.depth = num(value, 2, 100)? as f32 / 100.0,
             "reverse" => self.layout.reverse = flag(value)?,
             "widths" => self.layout.widths = word::<Widths>(value)?,
+            "channels" => {
+                self.single = match value {
+                    "each" => false,
+                    "single" => true,
+                    _ => return Err(format!("'{value}' is not each or single")),
+                }
+            }
             _ => return Err(format!("unknown setting '{key}'")),
         }
         Ok(())

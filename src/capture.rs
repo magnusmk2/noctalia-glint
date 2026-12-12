@@ -18,7 +18,8 @@ pub struct OutputInfo {
     pub name: String,
     pub logical_w: i32,
     pub logical_h: i32,
-    pub transform_normal: bool,
+    /// wl_output transform: 0 normal, 1 90, 2 180, 3 270, 4..7 flipped variants.
+    pub transform: u32,
 }
 
 struct Output {
@@ -86,7 +87,7 @@ impl Capturer {
         let wanted: Vec<(u32, u32)> = globals.contents().with_list(|l| l.iter().filter(|g| g.interface == "wl_output").map(|g| (g.name, g.version)).collect());
         for (i, (name, version)) in wanted.into_iter().enumerate() {
             let wl = globals.registry().bind::<wl_output::WlOutput, _, _>(name, version.min(4), &qh, i);
-            state.outputs.push(Output { wl, info: OutputInfo { transform_normal: true, ..Default::default() } });
+            state.outputs.push(Output { wl, info: OutputInfo::default() });
         }
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
         if let Some(x) = &xdg {
@@ -126,6 +127,7 @@ impl Capturer {
     /// Capture `rect` (normalised to the output) of the named output.
     pub fn capture(&mut self, output: &str, rect: Rect) -> Result<Captured<'_>, String> {
         let o = self.state.outputs.iter().find(|o| o.info.name == output).ok_or_else(|| format!("display {output} not found"))?;
+        let transform = o.info.transform;
         let (lw, lh) = (o.info.logical_w.max(1), o.info.logical_h.max(1));
         let x = (rect.x0 * lw as f32).floor() as i32;
         let y = (rect.y0 * lh as f32).floor() as i32;
@@ -140,7 +142,7 @@ impl Capturer {
         let b = &self.buffers[idx];
         let (format, width, height, stride) = b.key;
         let format = format_of(wl_shm::Format::try_from(format).map_err(|_| "unknown format")?).ok_or("unsupported pixel format")?;
-        Ok(Captured { view: FrameView { data: &b.map[..], width, height, stride, format, y_invert: self.state.frame.y_invert } })
+        Ok(Captured { view: FrameView { data: &b.map[..], width, height, stride, format, y_invert: self.state.frame.y_invert, transform } })
     }
 
     fn finish(&mut self, frame: &zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1, v3: bool) -> Result<usize, String> {
@@ -196,7 +198,7 @@ impl Dispatch<wl_output::WlOutput, usize> for State {
         let Some(o) = s.outputs.get_mut(*i) else { return };
         match e {
             wl_output::Event::Name { name } => o.info.name = name,
-            wl_output::Event::Geometry { transform, .. } => o.info.transform_normal = matches!(transform, WEnum::Value(wl_output::Transform::Normal)),
+            wl_output::Event::Geometry { transform: WEnum::Value(t), .. } => o.info.transform = u32::from(t),
             wl_output::Event::Mode { width, height, .. } if o.info.logical_w == 0 => {
                 o.info.logical_w = width;
                 o.info.logical_h = height;
