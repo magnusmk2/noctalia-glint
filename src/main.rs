@@ -22,7 +22,7 @@ const USAGE: &str = "usage: glint <command>
   status                    print the daemon status (key=value)
   set <key> <value>         change a setting live (see `glint keys`)
   refresh                   re-read areas and displays for the panel
-  probe                     read-only diagnostics: displays, area, regions, capture speed
+  probe [display]           read-only diagnostics: displays, area, regions, capture speed, sampled colours
   pair --ip <address>       pair with a bridge (press its link button first)
   import-huectl [file]      reuse a Lumen/huectl pairing and its sync settings
   daemon                    run the daemon (normally started on demand)
@@ -32,7 +32,8 @@ const KEYS: &str = "area <id>  output <name>  fps 10..60
 intensity instant|subtle|moderate|high|intense
 brightness 1..100  saturation 0..300  gamma 50..300  mode vivid|natural
 black_bars on|off  on_stop restore|leave|off
-edge auto|bottom|top  depth 2..100  reverse on|off  widths coverage|equal";
+edge auto|bottom|top  depth 2..100  reverse on|off  widths coverage|equal
+channels each|single";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,7 +46,8 @@ fn main() -> ExitCode {
         ["pair", "--ip", ip] => pair(ip).inspect(|_| drop(request("refresh"))),
         ["import-huectl"] => import_huectl(None).inspect(|_| drop(request("refresh"))),
         ["import-huectl", path] => import_huectl(Some(path)).inspect(|_| drop(request("refresh"))),
-        ["probe"] => probe(),
+        ["probe"] => probe(None),
+        ["probe", display] => probe(Some(display)),
         [cmd @ ("start" | "stop" | "toggle" | "identify" | "refresh" | "quit")] => control(cmd, *cmd != "stop" && *cmd != "quit"),
         ["set", key, value @ ..] if !value.is_empty() => control(&format!("set {key} {}", value.join(" ")), true),
         _ => Err(USAGE.to_string()),
@@ -232,15 +234,15 @@ fn area_regions(dir: &std::path::Path, s: &config::Settings) -> Result<(String, 
 }
 
 /// Read-only diagnostics: changes no light and does not start streaming.
-fn probe() -> Result<String, String> {
+fn probe(display: Option<&str>) -> Result<String, String> {
     let dir = config::config_dir();
     let s = config::load_settings(&dir);
     let mut out = String::new();
     let mut cap = capture::Capturer::new()?;
     for o in cap.outputs() {
-        out.push_str(&format!("display {} {}x{}{}\n", o.name, o.logical_w, o.logical_h, if o.transform_normal { "" } else { " (rotated: not supported)" }));
+        out.push_str(&format!("display {} {}x{} {}\n", o.name, o.logical_w, o.logical_h, daemon::transform_name(o.transform)));
     }
-    let output = s.output.clone().or_else(|| cap.outputs().first().map(|o| o.name.clone())).ok_or("no display")?;
+    let output = display.map(String::from).or_else(|| s.output.clone()).or_else(|| cap.outputs().first().map(|o| o.name.clone())).ok_or("no display")?;
     let mut regions = Vec::new();
     match area_regions(&dir, &s) {
         Ok((text, r)) => {
@@ -260,6 +262,13 @@ fn probe() -> Result<String, String> {
             std::hint::black_box(color::sample(&c.view, color::Rect::FULL, color::SampleMode::Vivid));
         }
         out.push_str(&format!("capture {output} {label} {}x{}: {:.2} ms/frame\n", size.0, size.1, t.elapsed().as_secs_f32() * 1000.0 / n as f32));
+    }
+    // Plain linear mean of each region as displayed, for checking orientation and mapping.
+    let c = cap.capture(&output, union)?;
+    for r in &regions {
+        let rel = union.relative(r.rect);
+        let rgb = color::sample(&c.view, rel, color::SampleMode::Natural);
+        out.push_str(&format!("sample channel {} x {:.3}..{:.3} y {:.3}..{:.3} -> {}\n", r.channel, r.rect.x0, r.rect.x1, r.rect.y0, r.rect.y1, rgb.hex()));
     }
     Ok(out)
 }

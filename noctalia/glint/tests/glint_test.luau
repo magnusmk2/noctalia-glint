@@ -22,7 +22,7 @@ local empty = T.parseStatus(nil)
 check("defaults", empty.state == "stopped" and not empty.paired and #empty.colors == 0 and empty.brightness == 100 and empty.blackBars)
 check("garbage", T.parseStatus("nonsense\n=x\nstate").state == "stopped")
 
-local areas, outputs = T.parseCatalog("v=1\narea\tid1\tOffice\t3\tinactive\narea\tbroken\noutput\tDP-3\t3840x2160\tnormal\noutput\tDP-2\t1440x2560\trotated\n")
+local areas, outputs = T.parseCatalog("v=1\narea\tid1\tOffice\t3\tinactive\narea\tbroken\noutput\tDP-3\t3840x2160\tnormal\noutput\tDP-2\t1440x2560\t270\n")
 check("catalog areas", #areas == 1 and areas[1].name == "Office" and areas[1].channels == 3)
 check("catalog outputs", #outputs == 2 and not outputs[1].rotated and outputs[2].rotated)
 

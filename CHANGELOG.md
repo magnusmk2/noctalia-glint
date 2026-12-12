@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 — 2026-12-12
+
+- Rotated and flipped displays can be synced (sampling follows the output transform).
+- Channels: "single" drives every channel with one colour (the whole band's average).
+- Fix: the panel's area and display dropdowns were off by one (Noctalia's selection
+  index is 0-based), so they showed the wrong entry and the first entry could not be
+  picked.
+- A display plugged in while syncing can be selected; an unknown display is reported
+  while sync carries on. Stopping clears a previous error.
+- `glint probe [display]` prints each region's sampled colour.
+- Tests: the end-to-end suite now checks every setting by its effect at the fake
+  bridge (89 checks), and the panel tests drive every control.
+
 ## 0.1.0 — 2026-12-12
 
 First public version.

@@ -11,7 +11,7 @@ export type Status = {
   setArea: string, setOutput: string, intensity: string,
   brightness: number, saturation: number, gamma: number,
   mode: string, blackBars: boolean, onStop: string,
-  edge: string, depth: number, reverse: boolean, widthsMode: string,
+  edge: string, depth: number, reverse: boolean, widthsMode: string, channels: string,
 }
 
 export type AreaEntry = { id: string, name: string, channels: number, status: string }
@@ -74,6 +74,7 @@ function M.parseStatus(text: string?): Status
     depth = num(kv.depth, 20),
     reverse = kv.reverse == "on",
     widthsMode = kv.widths_mode or "coverage",
+    channels = kv.channels or "each",
   }
 end
 
@@ -84,7 +85,7 @@ function M.parseCatalog(text: string?): ({ AreaEntry }, { OutputEntry })
     if f[1] == "area" and #f >= 5 then
       table.insert(areas, { id = f[2], name = f[3], channels = num(f[4], 0), status = f[5] })
     elseif f[1] == "output" and #f >= 4 then
-      table.insert(outputs, { name = f[2], size = f[3], rotated = f[4] == "rotated" })
+      table.insert(outputs, { name = f[2], size = f[3], rotated = f[4] ~= nil and f[4] ~= "normal" })
     end
   end
   return areas, outputs

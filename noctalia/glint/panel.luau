@@ -233,6 +233,15 @@ local function pairingCard()
   return card("pair", tr("pair.title"), children)
 end
 
+-- ui.select indexes are 0-based; options are matched by their text first.
+local function picked(names: { string }, index: string, text: string?): number?
+  for i, n in names do
+    if n == text then return i end
+  end
+  local i = tonumber(index)
+  return if i then i + 1 else nil
+end
+
 local function sourceCard()
   local areaNames, areaIdx = {}, 0
   for i, a in areas do
@@ -242,22 +251,20 @@ local function sourceCard()
   local outNames, outIdx = {}, 0
   local usable = {}
   for _, o in outputs do
-    if not o.rotated then
-      table.insert(usable, o)
-      table.insert(outNames, o.name .. "  " .. o.size)
-      if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = #usable end
-    end
+    table.insert(usable, o)
+    table.insert(outNames, o.name .. "  " .. o.size .. (if o.rotated then "  " .. tr("source.rotated") else ""))
+    if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = #usable end
   end
   return card("source", tr("source.title"), {
     field("area", tr("source.area"), ui.select({
-      key = "area-select", options = areaNames, selectedIndex = areaIdx > 0 and areaIdx or nil,
+      key = "area-select", options = areaNames, selectedIndex = if areaIdx > 0 then areaIdx - 1 else nil,
       placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #areas > 0, flexGrow = 1,
-      onChange = function(i) local a = areas[tonumber(i) or 0]; if a then set("area", a.id) end end,
+      onChange = function(i, text) local a = areas[picked(areaNames, i, text) or 0]; if a then set("area", a.id) end end,
     })),
     field("output", tr("source.display"), ui.select({
-      key = "output-select", options = outNames, selectedIndex = outIdx > 0 and outIdx or nil,
+      key = "output-select", options = outNames, selectedIndex = if outIdx > 0 then outIdx - 1 else nil,
       placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #usable > 0, flexGrow = 1,
-      onChange = function(i) local o = usable[tonumber(i) or 0]; if o then set("output", o.name) end end,
+      onChange = function(i, text) local o = usable[picked(outNames, i, text) or 0]; if o then set("output", o.name) end end,
     })),
   })
 end
@@ -278,6 +285,7 @@ local function layoutCard()
     field("depth", tr("layout.depth"), slider("depth", "depth", 5, 60, 1, status.depth, "%")),
     field("widths", tr("layout.widths"), choices("widths", { "coverage", "equal" }, status.widthsMode, "widths", function(v) set("widths", v) end)),
     field("reverse", tr("layout.reverse"), toggle("reverse-toggle", status.reverse, function(on) set("reverse", on and "on" or "off") end)),
+    field("channels", tr("layout.channels"), choices("channels", { "each", "single" }, status.channels, "channels", function(v) set("channels", v) end)),
   })
 end
 

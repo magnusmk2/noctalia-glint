@@ -58,6 +58,10 @@ enum Kind {
     Identify,
 }
 
+pub fn transform_name(t: u32) -> &'static str {
+    ["normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"].get(t as usize).copied().unwrap_or("normal")
+}
+
 /// Status as key=value lines: the contract with the plugin. No secrets.
 pub fn format_status(st: &Status, s: &Settings, paired: bool) -> String {
     let content = st.content.map(|r| format!("{:.3},{:.3},{:.3},{:.3}", r.x0, r.y0, r.x1, r.y1)).unwrap_or_default();
@@ -95,6 +99,7 @@ pub fn format_status(st: &Status, s: &Settings, paired: bool) -> String {
     kv("depth", ((s.layout.depth * 100.0).round() as u32).to_string());
     kv("reverse", if s.layout.reverse { "on" } else { "off" }.into());
     kv("widths_mode", word(&s.layout.widths));
+    kv("channels", if s.single { "single" } else { "each" }.into());
     out
 }
 
@@ -134,7 +139,7 @@ fn bridge_from(dir: &std::path::Path) -> Result<(Bridge, config::Credentials), S
 }
 
 /// Areas and displays for the plugin's pickers:
-/// `area\t<id>\t<name>\t<channels>\t<status>` and `output\t<name>\t<WxH>\t<normal|rotated>`.
+/// `area\t<id>\t<name>\t<channels>\t<status>` and `output\t<name>\t<WxH>\t<transform>` (normal, 90, 180, 270, flipped, flipped-90…).
 /// Displays are written even when the bridge cannot be reached; its error is returned after.
 fn write_catalog(sh: &Shared) -> Result<(), String> {
     let mut out = String::from("v=1\n");
@@ -146,7 +151,7 @@ fn write_catalog(sh: &Shared) -> Result<(), String> {
     }
     if let Ok(c) = Capturer::new() {
         for o in c.outputs() {
-            out.push_str(&format!("output\t{}\t{}x{}\t{}\n", o.name, o.logical_w, o.logical_h, if o.transform_normal { "normal" } else { "rotated" }));
+            out.push_str(&format!("output\t{}\t{}x{}\t{}\n", o.name, o.logical_w, o.logical_h, transform_name(o.transform)));
         }
     }
     config::write_atomic(&sh.run.join("catalog"), &out, false).map_err(|e| e.to_string())?;
@@ -285,6 +290,8 @@ fn handle(sh: &Arc<Shared>, conn: UnixStream) -> bool {
         ["identify"] => reply(identify(sh)),
         ["stop"] => {
             stop_session(sh);
+            // Stopping also clears a previous error back to idle.
+            sh.set_status(|st| if st.state == "error" { *st = Status { state: "idle", ..Default::default() } });
             reply(Ok(String::new()))
         }
         ["toggle"] => {
@@ -392,7 +399,7 @@ fn session(sh: &Arc<Shared>, kind: Kind) -> Result<(), String> {
     let mut capturer = if kind == Kind::Sync { Some(Capturer::new()?) } else { None };
     let output = match (&capturer, &s.output) {
         (Some(c), Some(o)) if c.outputs().iter().any(|x| &x.name == o) => o.clone(),
-        (Some(c), _) => c.outputs().iter().find(|o| o.transform_normal).or(c.outputs().first()).map(|o| o.name.clone()).ok_or("no display found")?,
+        (Some(c), _) => c.outputs().iter().find(|o| o.transform == 0).or(c.outputs().first()).map(|o| o.name.clone()).ok_or("no display found")?,
         (None, _) => String::new(),
     };
     let target = format!("entertainment_configuration/{}", area.id);
@@ -492,8 +499,18 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
             regions = mapping::resolve(area, &s.layout);
             look = s.look();
             mode = s.sample_mode();
-            if let Some(o) = s.output.clone().filter(|o| cap.outputs().iter().any(|x| &x.name == o)) {
-                output = o;
+            if let Some(wanted) = s.output.clone() {
+                // A display plugged in after sync started is unknown to this capturer: rescan.
+                if !cap.outputs().iter().any(|x| x.name == wanted) {
+                    *cap = Capturer::new()?;
+                }
+                if cap.outputs().iter().any(|x| x.name == wanted) {
+                    output = wanted;
+                    sh.set_status(|st| { st.output = output.clone(); st.message.clear(); });
+                } else {
+                    let msg = format!("display {wanted} not found; still syncing {output}");
+                    sh.set_status(|st| st.message = msg);
+                }
             }
             if !s.black_bars {
                 detector = Detector::default();
@@ -515,8 +532,14 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
         let cap_start = Instant::now();
         match cap.capture(&output, union) {
             Ok(c) => {
-                for (t, p) in targets.iter_mut().zip(&placed) {
-                    *t = color::adjust(color::sample(&c.view, union.relative(*p), mode), &look);
+                if s.single {
+                    // One colour for the whole band, sent to every channel.
+                    let one = color::adjust(color::sample(&c.view, Rect::FULL, mode), &look);
+                    targets.iter_mut().for_each(|t| *t = one);
+                } else {
+                    for (t, p) in targets.iter_mut().zip(&placed) {
+                        *t = color::adjust(color::sample(&c.view, union.relative(*p), mode), &look);
+                    }
                 }
                 cap_total += cap_start.elapsed().as_secs_f32() * 1000.0;
                 frames += 1;

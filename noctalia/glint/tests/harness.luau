@@ -57,6 +57,6 @@ function finish(code, stderr) local r = lastRun(); r.cb({ exitCode = code or 0, 
 FAILS = 0
 function check(name, cond) if not cond then FAILS += 1; print("FAIL " .. name) end end
 
-STATUS_LIVE = "v=1\nstate=streaming\npaired=1\narea=abc\narea_name=Office\noutput=DP-3\nfps=30\ncolors=#ff0000,#00ff00,#0000ff\nwidths=0.375,0.4375,0.1875\ncpu=1.2\nset_area=abc\nset_output=DP-3\nintensity=high\nbrightness=80\nsaturation=160\nmode=vivid\nblack_bars=on\non_stop=leave\nedge=auto\ndepth=20\nreverse=off\nwidths_mode=coverage\n"
+STATUS_LIVE = "v=1\nstate=streaming\npaired=1\narea=abc\narea_name=Office\noutput=DP-3\nfps=30\ncolors=#ff0000,#00ff00,#0000ff\nwidths=0.375,0.4375,0.1875\ncpu=1.2\nset_area=abc\nset_output=DP-3\nintensity=high\nbrightness=80\nsaturation=160\nmode=vivid\nblack_bars=on\non_stop=leave\nedge=auto\ndepth=20\nreverse=off\nwidths_mode=coverage\nchannels=each\n"
 STATUS_IDLE = "v=1\nstate=idle\npaired=1\nbrightness=80\n"
-CATALOG = "v=1\narea\tabc\tOffice\t3\tinactive\narea\tdef\tLounge\t5\tinactive\noutput\tDP-3\t3840x2160\tnormal\noutput\tDP-2\t1440x2560\trotated\n"
+CATALOG = "v=1\narea\tabc\tOffice\t3\tinactive\narea\tdef\tLounge\t5\tinactive\noutput\tDP-3\t3840x2160\tnormal\noutput\tDP-2\t1440x2560\t90\n"
