@@ -18,6 +18,17 @@ Native screen-to-Philips-Hue sync for Wayland, controlled from a [Noctalia](http
   sync stops it can restore the lights, leave them, or turn them off. The bridge
   certificate is pinned on first use.
 
+- **In the shell.** A bar widget with live channel colours (click: panel, right-click:
+  sync on/off, scroll: brightness), a panel for every setting including pairing by IP,
+  and a Control Center "Screen sync" tile (Settings → Control Center → Home shortcuts).
+
+## Requirements
+
+- A Hue bridge (v2) with an Entertainment area, created in the Hue app.
+- A Wayland compositor with `wlr-screencopy` (Hyprland, Sway and others) and
+  [Noctalia](https://github.com/noctalia-dev) 5.7 or newer for the UI.
+- `podman` to build; at run time only OpenSSL.
+
 ## Install
 
 Everything builds in a rootless podman container; only the binary, a systemd user
@@ -62,6 +73,11 @@ runs `glint` commands with `noctalia.runAsync`.
 dev/run.sh cargo test                          # Rust unit tests
 dev/run.sh sh noctalia/glint/tests/run.sh      # plugin unit + behaviour tests
 noctalia plugins lint noctalia/glint
+tests/e2e.sh                                   # end to end against a fake bridge (see its header)
 ```
+
+`tests/e2e.sh` runs the real daemon in a headless Sway container: it captures known
+test patterns and streams to `examples/fakebridge.rs`, which decodes every HueStream
+packet. `tests/container/` is a kit for click-testing the plugin in a clean Noctalia.
 
 Limits: rotated outputs are not mapped; 10-bit capture is decoded but HDR is not tone-mapped.

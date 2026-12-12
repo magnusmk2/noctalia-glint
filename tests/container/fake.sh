@@ -19,7 +19,6 @@ else
 fi
 $U sh -c '~/.local/bin/glint quit >/dev/null 2>&1 || true'
 $U systemd-run -q --user --unit=fakebridge /dist/fakebridge 8443 2100 /tmp/fb.stats --link
-$U systemd-run -q --user --unit=pattern -E WAYLAND_DISPLAY=wayland-1 /dist/pattern 0 0.375:e03a3a 0.8125:3ac46a 1:3a6ae0
 # Noctalia runs `glint pair` itself, so it needs the fake bridge's ports too.
 $U systemctl --user stop noctalia
 $U systemd-run -q --user --unit=noctalia noctalia
@@ -27,4 +26,6 @@ for _ in $(seq 60); do $U test -S /run/user/1000/noctalia-wayland-1.sock && brea
 sleep 2
 $U noctalia msg plugins enable magnus/glint >/dev/null 2>&1 || true
 $U noctalia msg config-reload >/dev/null 2>&1 || true
+# After Noctalia, so the pattern sits above its wallpaper.
+$U systemd-run -q --user --unit=pattern -E WAYLAND_DISPLAY=wayland-1 /dist/pattern 0 0.375:e03a3a 0.8125:3ac46a 1:3a6ae0
 echo "fake bridge session up"
