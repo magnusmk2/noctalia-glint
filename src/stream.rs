@@ -48,7 +48,7 @@ impl Streamer {
         });
         let ctx = ctx.build();
         let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-        sock.connect((ip, 2100)).map_err(|e| e.to_string())?;
+        sock.connect((ip, crate::bridge::port("TINGE_DTLS_PORT", 2100))).map_err(|e| e.to_string())?;
         sock.set_read_timeout(Some(Duration::from_millis(700))).ok();
         let mut ssl = Ssl::new(&ctx).map_err(|e| e.to_string())?;
         ssl.set_mtu(1200).map_err(|e| e.to_string())?;

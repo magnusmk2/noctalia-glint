@@ -27,7 +27,7 @@ pub struct Reply {
 
 impl Bridge {
     pub fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, String> {
-        let addr = (self.ip.as_str(), 443).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("bad bridge address")?;
+        let addr = (self.ip.as_str(), port("TINGE_BRIDGE_PORT", 443)).to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("bad bridge address")?;
         let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| format!("bridge unreachable: {e}"))?;
         tcp.set_read_timeout(Some(Duration::from_secs(8))).ok();
         tcp.set_write_timeout(Some(Duration::from_secs(4))).ok();
@@ -81,6 +81,11 @@ fn check(r: &Reply) -> Result<(), String> {
         403 | 401 => "bridge refused the application key (re-pair)".to_string(),
         s => format!("bridge error {s} {detail}").trim().to_string(),
     })
+}
+
+/// A port, overridable by an environment variable (used by the fake-bridge tests).
+pub fn port(var: &str, default: u16) -> u16 {
+    std::env::var(var).ok().and_then(|p| p.parse().ok()).unwrap_or(default)
 }
 
 pub fn hex(bytes: &[u8]) -> String {

@@ -48,6 +48,8 @@ struct Shared {
     status: Mutex<Status>,
     stop: AtomicBool,
     session: Mutex<Option<JoinHandle<()>>>,
+    /// Set when Identify interrupted a running sync; an explicit stop clears it.
+    resume: AtomicBool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -174,6 +176,7 @@ pub fn run() -> Result<(), String> {
         status: Mutex::new(Status::default()),
         stop: AtomicBool::new(false),
         session: Mutex::new(None),
+        resume: AtomicBool::new(false),
     });
     sh.write_status();
     if let Err(e) = write_catalog(&sh) {
@@ -197,6 +200,7 @@ pub fn run() -> Result<(), String> {
 }
 
 fn stop_session(sh: &Arc<Shared>) {
+    sh.resume.store(false, Ordering::SeqCst);
     sh.stop.store(true, Ordering::SeqCst);
     if let Some(h) = sh.session.lock().unwrap().take() {
         let _ = h.join();
@@ -238,6 +242,28 @@ fn start_session(sh: &Arc<Shared>, kind: Kind) -> Result<(), String> {
     Ok(())
 }
 
+/// Identify the channels. If sync was running, it pauses and resumes afterwards.
+fn identify(sh: &Arc<Shared>) -> Result<String, String> {
+    let was_running = sh.running();
+    if was_running {
+        stop_session(sh);
+    }
+    start_session(sh, Kind::Identify)?;
+    if was_running {
+        sh.resume.store(true, Ordering::SeqCst);
+        let sh = sh.clone();
+        std::thread::spawn(move || {
+            while sh.running() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if sh.resume.swap(false, Ordering::SeqCst) {
+                let _ = start_session(&sh, Kind::Sync);
+            }
+        });
+    }
+    Ok(String::new())
+}
+
 /// Handle one client; returns true to quit.
 fn handle(sh: &Arc<Shared>, conn: UnixStream) -> bool {
     conn.set_read_timeout(Some(Duration::from_secs(2))).ok();
@@ -256,7 +282,7 @@ fn handle(sh: &Arc<Shared>, conn: UnixStream) -> bool {
     };
     match args.as_slice() {
         ["start"] => reply(start_session(sh, Kind::Sync).map(|_| String::new())),
-        ["identify"] => reply(start_session(sh, Kind::Identify).map(|_| String::new())),
+        ["identify"] => reply(identify(sh)),
         ["stop"] => {
             stop_session(sh);
             reply(Ok(String::new()))
