@@ -3,10 +3,10 @@
 set -e
 D=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$D/../.." && pwd)
-export CT=${CT:-tinge-test}
+export CT=${CT:-glint-test}
 U=$D/u.sh
 podman rm -f $CT >/dev/null 2>&1 || true
-podman run -d --name $CT --systemd=always --network=none -v "$R/noctalia/tinge":/plugin:ro,Z -v "$R/dist":/dist:ro,Z -v "$D":/fx:ro,Z tinge-click-test >/dev/null
+podman run -d --name $CT --systemd=always --network=none -v "$R/noctalia/glint":/plugin:ro,Z -v "$R/dist":/dist:ro,Z -v "$D":/fx:ro,Z glint-click-test >/dev/null
 podman exec $CT systemctl is-system-running --wait >/dev/null 2>&1 || true
 podman cp $D/setup.sh $CT:/root/setup.sh
 podman cp $D/vpointer.py $CT:/opt/vp/vpointer.py
@@ -26,7 +26,7 @@ $U systemd-run -q --user --unit=session-autostart -p Wants=xdg-desktop-autostart
 $U systemd-run -q --user --unit=noctalia noctalia
 for i in $(seq 90); do $U test -S /run/user/1000/noctalia-wayland-1.sock && break; sleep 1; done
 sleep 3
-$U noctalia msg plugins enable magnus/tinge >/dev/null 2>&1 || true
+$U noctalia msg plugins enable magnus/glint >/dev/null 2>&1 || true
 echo "up after ${i}s"
 podman cp $D/vpointer.py $CT:/opt/vp/vpointer.py
 $U sh -c 'rm -f /run/user/1000/vp.fifo; mkfifo /run/user/1000/vp.fifo'

@@ -1,12 +1,12 @@
 [Unit]
-Description=Tinge: Hue screen sync daemon
-Documentation=https://github.com/magnusmk2/tinge
-# Started on demand by `tinge start` / the Noctalia panel; not enabled at login.
+Description=Glint: Hue screen sync daemon
+Documentation=https://github.com/magnusmk2/glint
+# Started on demand by `glint start` / the Noctalia panel; not enabled at login.
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-ExecStart=%h/.local/bin/tinge daemon
+ExecStart=%h/.local/bin/glint daemon
 Restart=on-failure
 RestartSec=2
 # SIGTERM stops the stream cleanly: the area is released and the stop behaviour applied.

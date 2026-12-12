@@ -1,6 +1,6 @@
-H.files["/h/.config/tinge/bridge.toml"] = "x"
-H.files["/run/u/tinge/status"] = STATUS_LIVE
-H.files["/run/u/tinge/catalog"] = CATALOG
+H.files["/h/.config/glint/bridge.toml"] = "x"
+H.files["/run/u/glint/status"] = STATUS_LIVE
+H.files["/run/u/glint/catalog"] = CATALOG
 onOpen(nil)
 check("frame tick on", H.frameTick)
 check("no command on open with files present", #H.runs == 0)
@@ -40,21 +40,21 @@ check("black bars off", lastRun().argv[3] == "black_bars" and lastRun().argv[4] 
 finish(0)
 find(H.tree, "on-stop-restore").props.onClick()
 check("on_stop restore", lastRun().argv[3] == "on_stop" and lastRun().argv[4] == "restore")
-finish(1, "tinge: saved live but not to disk: denied\n")
+finish(1, "glint: saved live but not to disk: denied\n")
 check("error message shown", find(H.tree, "message").props.text == "saved live but not to disk: denied")
 
 find(H.tree, "main").props.onClick()
 check("stop runs stop", lastRun().argv[2] == "stop")
 finish(0)
 
-H.files["/run/u/tinge/status"] = STATUS_IDLE
+H.files["/run/u/glint/status"] = STATUS_IDLE
 onFrameTick(300)
 check("start when idle", find(H.tree, "main").props.text == "actions.start" and find(H.tree, "main").props.enabled)
 check("idle preview neutral", find(H.tree, "cell1").props.fill == "surface_container_highest")
 
 -- Not paired: only the pairing card, with Lumen import when its config exists.
-H.files["/h/.config/tinge/bridge.toml"] = nil
-H.files["/run/u/tinge/status"] = "v=1\nstate=idle\npaired=0\n"
+H.files["/h/.config/glint/bridge.toml"] = nil
+H.files["/run/u/glint/status"] = "v=1\nstate=idle\npaired=0\n"
 H.files["/h/.config/huectl/config.json"] = "{}"
 onFrameTick(300)
 check("pairing card", find(H.tree, "pair") ~= nil and find(H.tree, "look") == nil)
@@ -70,9 +70,9 @@ check("import runs", lastRun().argv[2] == "import-huectl")
 finish(0)
 
 -- First open without daemon files runs refresh, which starts the daemon.
-H.files["/h/.config/tinge/bridge.toml"] = "x"
-H.files["/run/u/tinge/status"] = nil
-H.files["/run/u/tinge/catalog"] = nil
+H.files["/h/.config/glint/bridge.toml"] = "x"
+H.files["/run/u/glint/status"] = nil
+H.files["/run/u/glint/catalog"] = nil
 onOpen(nil)
 check("refresh on first open", lastRun().argv[2] == "refresh")
 finish(0)
@@ -82,10 +82,10 @@ find(H.tree, "close").props.onClick()
 check("close button", H.closed)
 
 -- A failed refresh (bridge down) still re-reads the catalog: displays come from Wayland.
-H.files["/run/u/tinge/catalog"] = nil
-H.files["/run/u/tinge/status"] = nil
+H.files["/run/u/glint/catalog"] = nil
+H.files["/run/u/glint/status"] = nil
 onOpen(nil)
-H.files["/run/u/tinge/catalog"] = "v=1\noutput\tHEADLESS-1\t1600x1000\tnormal\n"
-finish(1, "tinge: bridge unreachable\n")
+H.files["/run/u/glint/catalog"] = "v=1\noutput\tHEADLESS-1\t1600x1000\tnormal\n"
+finish(1, "glint: bridge unreachable\n")
 check("catalog read after failed refresh", #find(H.tree, "output-select").props.options == 1)
 check("refresh error shown", find(H.tree, "message").props.text == "bridge unreachable")

@@ -152,12 +152,12 @@ pub fn config_dir() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"))
-        .join("tinge")
+        .join("glint")
 }
 
 pub fn runtime_dir() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("tinge")
+    base.join("glint")
 }
 
 /// Write `contents` to `path` atomically, creating parents; `private` makes it 0600.
@@ -184,7 +184,7 @@ pub fn save_settings(dir: &Path, s: &Settings) -> std::io::Result<()> {
 
 pub fn load_credentials(dir: &Path) -> Result<Credentials, String> {
     let path = dir.join("bridge.toml");
-    let text = std::fs::read_to_string(&path).map_err(|_| "not paired: run `tinge pair --ip <bridge>` or `tinge import-huectl`".to_string())?;
+    let text = std::fs::read_to_string(&path).map_err(|_| "not paired: run `glint pair --ip <bridge>` or `glint import-huectl`".to_string())?;
     toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn credentials_are_private() {
-        let dir = std::env::temp_dir().join(format!("tinge-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glint-test-{}", std::process::id()));
         let c = Credentials { bridge_ip: "192.0.2.1".into(), app_key: "k".into(), client_key: "00ff".into(), cert_sha256: None };
         save_credentials(&dir, &c).unwrap();
         let mode = std::fs::metadata(dir.join("bridge.toml")).unwrap().permissions().mode() & 0o777;

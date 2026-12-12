@@ -1,11 +1,11 @@
 -- Control Center tile: click toggles sync, right click opens the panel. It has no
--- tick of its own, so it follows the "tinge.active" state the bar widget publishes,
+-- tick of its own, so it follows the "glint.active" state the bar widget publishes,
 -- and reads the status file once on load and after each click.
 
-local T = require("./tinge.luau")
+local T = require("./glint.luau")
 
-local PANEL_ID = "magnus/tinge:panel"
-local runDir = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/tinge"
+local PANEL_ID = "magnus/glint:panel"
+local runDir = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/glint"
 local bin = T.binary(noctalia.getenv("HOME"), noctalia.fileExists)
 local active = false
 
@@ -21,7 +21,7 @@ local function readStatus()
   paint()
 end
 
-noctalia.state.watch("tinge.active", function(value)
+noctalia.state.watch("glint.active", function(value)
   active = value == true
   paint()
 end)
@@ -31,7 +31,7 @@ function onClick()
   paint()
   noctalia.runAsync(T.argv(bin, "toggle"), function(result)
     if result.exitCode ~= 0 then
-      noctalia.notifyError(noctalia.tr("title"), string.match(result.stderr or "", "tinge: ([^\n]*)") or "")
+      noctalia.notifyError(noctalia.tr("title"), string.match(result.stderr or "", "glint: ([^\n]*)") or "")
     end
     readStatus()
   end)

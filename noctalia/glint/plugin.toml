@@ -1,5 +1,5 @@
-id = "magnus/tinge"
-name = "Tinge"
+id = "magnus/glint"
+name = "Glint"
 version = "0.1.0"
 plugin_api = 43
 author = "magnus"
@@ -7,7 +7,7 @@ license = "MIT"
 icon = "bulb"
 description = "Sync Philips Hue entertainment lights to your screen with a native, low-overhead daemon."
 tags = ["bar", "panel", "lighting"]
-dependencies = ["tinge"]
+dependencies = ["glint"]
 
 [[setting]]
 key = "start_with_shell"

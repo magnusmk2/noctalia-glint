@@ -159,7 +159,7 @@ pub fn run() -> Result<(), String> {
     std::fs::create_dir_all(&run).map_err(|e| e.to_string())?;
     let sock = run.join("control.sock");
     if UnixStream::connect(&sock).is_ok() {
-        eprintln!("tinge daemon already running");
+        eprintln!("glint daemon already running");
         return Ok(());
     }
     let _ = std::fs::remove_file(&sock);
@@ -218,7 +218,7 @@ fn start_session(sh: &Arc<Shared>, kind: Kind) -> Result<(), String> {
     sh.stop.store(false, Ordering::SeqCst);
     let s2 = sh.clone();
     let h = std::thread::Builder::new()
-        .name("tinge-session".into())
+        .name("glint-session".into())
         .spawn(move || {
             s2.set_status(|s| *s = Status { state: "starting", ..Default::default() });
             // A bug must not leave the status claiming "streaming": report it instead.

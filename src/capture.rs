@@ -173,7 +173,7 @@ impl Capturer {
 
     fn alloc(&self, format: wl_shm::Format, width: u32, height: u32, stride: u32) -> Result<Buffer, String> {
         let size = (stride * height) as usize;
-        let fd = unsafe { libc::memfd_create(c"tinge-capture".as_ptr(), libc::MFD_CLOEXEC) };
+        let fd = unsafe { libc::memfd_create(c"glint-capture".as_ptr(), libc::MFD_CLOEXEC) };
         if fd < 0 {
             return Err("memfd_create failed".into());
         }

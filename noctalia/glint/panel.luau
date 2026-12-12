@@ -1,13 +1,13 @@
 -- Panel: live strip preview, start/stop, source, look, layout and stop behaviour.
--- Every control sends one `tinge set <key> <value>`; the daemon applies it live and
+-- Every control sends one `glint set <key> <value>`; the daemon applies it live and
 -- persists it. Status is re-read 4x a second while the panel is open.
 
-local T = require("./tinge.luau")
+local T = require("./glint.luau")
 
 local bin = T.binary(noctalia.getenv("HOME"), noctalia.fileExists)
-local runDir = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/tinge"
+local runDir = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/glint"
 local huectlConfig = noctalia.expandPath("~/.config/huectl/config.json")
-local bridgeFile = noctalia.expandPath((noctalia.getenv("XDG_CONFIG_HOME") or "~/.config") .. "/tinge/bridge.toml")
+local bridgeFile = noctalia.expandPath((noctalia.getenv("XDG_CONFIG_HOME") or "~/.config") .. "/glint/bridge.toml")
 local POLL_MS = 250
 
 local status = T.parseStatus(nil)
@@ -56,7 +56,7 @@ local function run(id, argv, onOk, always)
   local ok = noctalia.runAsync(argv, function(result)
     busy = nil
     if result.exitCode ~= 0 then
-      local detail = string.match(result.stderr or "", "tinge: ([^\n]*)") or ""
+      local detail = string.match(result.stderr or "", "glint: ([^\n]*)") or ""
       message = { text = detail ~= "" and detail or tr("error.exit_code", { code = result.exitCode }), error = true }
     elseif onOk then
       onOk(result)
@@ -298,7 +298,7 @@ render = function()
     table.insert(header, ui.button({ key = "close", glyph = "x", variant = "ghost", controlSize = "sm", tooltip = tr("actions.close"), onClick = function() panel.close() end }))
   end
   local sections = if paired() then { sourceCard(), lookCard(), layoutCard(), stopCard() } else { pairingCard() }
-  panel.render(ui.column({ key = "tinge", flexGrow = 1, gap = 8, align = "stretch" }, {
+  panel.render(ui.column({ key = "glint", flexGrow = 1, gap = 8, align = "stretch" }, {
     ui.row({ align = "center", gap = 6 }, header),
     heroCard(),
     ui.scroll({ key = "body", flexGrow = 1, gap = 8, align = "stretch" }, sections),

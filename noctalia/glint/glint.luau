@@ -122,9 +122,9 @@ end
 
 -- Absolute path of the daemon binary, falling back to PATH lookup.
 function M.binary(home: string?, exists: (string) -> boolean): string
-  local local_ = (home or "") .. "/.local/bin/tinge"
+  local local_ = (home or "") .. "/.local/bin/glint"
   if home and exists(local_) then return local_ end
-  return "tinge"
+  return "glint"
 end
 
 return M

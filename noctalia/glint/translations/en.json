@@ -1,5 +1,5 @@
 {
-  "title": "Tinge",
+  "title": "Glint",
   "state": {
     "stopped": "Not running",
     "idle": "Ready",
@@ -24,9 +24,9 @@
     "hint": "Click: panel · Right-click: start/stop · Scroll: brightness"
   },
   "error": {
-    "title": "Tinge",
+    "title": "Glint",
     "exit_code": "Command failed (exit code {code})",
-    "not_started": "Could not run the tinge command"
+    "not_started": "Could not run the glint command"
   },
   "actions": {
     "start": "Start sync",

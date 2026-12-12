@@ -1,4 +1,4 @@
-# Development image for tinge: toolchain and test tools stay in here, never on the host.
+# Development image for glint: toolchain and test tools stay in here, never on the host.
 FROM docker.io/cachyos/cachyos:latest
 RUN pacman -Syu --noconfirm --needed rust gcc pkgconf openssl luau git && pacman -Scc --noconfirm
 ENV CARGO_HOME=/cargo CARGO_TARGET_DIR=/target

@@ -1,4 +1,4 @@
-# Tinge
+# Glint
 
 Native screen-to-Philips-Hue sync for Wayland, controlled from a [Noctalia](https://github.com/noctalia-dev) bar widget and panel.
 
@@ -24,44 +24,44 @@ Everything builds in a rootless podman container; only the binary, a systemd use
 unit and the plugin files are copied to your home directory.
 
 ```sh
-podman build -t tinge-dev -f dev/Containerfile dev
+podman build -t glint-dev -f dev/Containerfile dev
 scripts/install.sh                 # build + install / upgrade
-noctalia msg plugins enable magnus/tinge
+noctalia msg plugins enable magnus/glint
 ```
 
-Then add the `magnus/tinge:status` widget to your bar. To remove it: `scripts/install.sh --uninstall`
-(`--purge` also deletes `~/.config/tinge`).
+Then add the `magnus/glint:status` widget to your bar. To remove it: `scripts/install.sh --uninstall`
+(`--purge` also deletes `~/.config/glint`).
 
 ## Pairing
 
 ```sh
-tinge pair --ip 192.0.2.10   # press the bridge's link button first
-tinge import-huectl          # or reuse an existing Lumen/huectl pairing and its settings
+glint pair --ip 192.0.2.10   # press the bridge's link button first
+glint import-huectl          # or reuse an existing Lumen/huectl pairing and its settings
 ```
 
-Credentials live in `~/.config/tinge/bridge.toml` (mode 0600) and are never printed.
+Credentials live in `~/.config/glint/bridge.toml` (mode 0600) and are never printed.
 
 ## CLI
 
 ```text
-tinge start | stop | toggle | identify | status | refresh | probe | quit
-tinge set <key> <value>      # tinge keys lists them; applied live and saved
+glint start | stop | toggle | identify | status | refresh | probe | quit
+glint set <key> <value>      # glint keys lists them; applied live and saved
 ```
 
-`tinge probe` is read-only: it lists displays and the area's channel regions, and times captures.
+`glint probe` is read-only: it lists displays and the area's channel regions, and times captures.
 
 ## Plugin contract
 
-The daemon writes `$XDG_RUNTIME_DIR/tinge/status` (key=value, 4 Hz while streaming) and
-`$XDG_RUNTIME_DIR/tinge/catalog` (areas and displays). Neither contains secrets. The plugin
-runs `tinge` commands with `noctalia.runAsync`.
+The daemon writes `$XDG_RUNTIME_DIR/glint/status` (key=value, 4 Hz while streaming) and
+`$XDG_RUNTIME_DIR/glint/catalog` (areas and displays). Neither contains secrets. The plugin
+runs `glint` commands with `noctalia.runAsync`.
 
 ## Development
 
 ```sh
 dev/run.sh cargo test                          # Rust unit tests
-dev/run.sh sh noctalia/tinge/tests/run.sh      # plugin unit + behaviour tests
-noctalia plugins lint noctalia/tinge
+dev/run.sh sh noctalia/glint/tests/run.sh      # plugin unit + behaviour tests
+noctalia plugins lint noctalia/glint
 ```
 
 Limits: rotated outputs are not mapped; 10-bit capture is decoded but HDR is not tone-mapped.

@@ -1,26 +1,26 @@
 #!/bin/bash
-# End-to-end test, no network: the real tinge daemon captures a headless Sway output
+# End-to-end test, no network: the real glint daemon captures a headless Sway output
 # showing known test patterns and streams to a fake bridge that decodes every HueStream
 # packet and records light writes. Checks effects at the bridge, not the UI.
 #
-#   dev/run.sh sh -c 'cargo build --release --bin tinge --example fakebridge --example pattern \
-#     && cp /target/release/tinge /target/release/examples/{fakebridge,pattern} /src/dist/'
+#   dev/run.sh sh -c 'cargo build --release --bin glint --example fakebridge --example pattern \
+#     && cp /target/release/glint /target/release/examples/{fakebridge,pattern} /src/dist/'
 #   tests/e2e.sh
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 R=$(cd "$D/.." && pwd)
-export CT=tinge-e2e
+export CT=glint-e2e
 U=$D/container/u.sh
 pass=0 fail=0
 ok() { echo "PASS $1"; pass=$((pass + 1)); }
 bad() { echo "FAIL $1${2:+ ($2)}"; fail=$((fail + 1)); }
 check() { local n=$1; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 
-for f in tinge fakebridge pattern; do [ -x "$R/dist/$f" ] || { echo "missing dist/$f (see header)"; exit 1; }; done
+for f in glint fakebridge pattern; do [ -x "$R/dist/$f" ] || { echo "missing dist/$f (see header)"; exit 1; }; done
 
 # ── Container: user manager and headless Sway (no Noctalia needed) ─────────
 podman rm -f $CT >/dev/null 2>&1 || true
-podman run -d --name $CT --systemd=always --network=none -v "$R/dist":/dist:ro,Z tinge-click-test >/dev/null || exit 1
+podman run -d --name $CT --systemd=always --network=none -v "$R/dist":/dist:ro,Z glint-click-test >/dev/null || exit 1
 podman exec $CT systemctl is-system-running --wait >/dev/null 2>&1 || true
 podman exec $CT sh -c 'mkdir -p /run/user/1000 && chown tester:tester /run/user/1000 && chmod 700 /run/user/1000'
 for _ in 1 2 3; do
@@ -32,18 +32,18 @@ sleep 1
 $U sh -c 'mkdir -p ~/.config/sway ~/.config/systemd/user && printf "output HEADLESS-1 resolution 1600x1000\n" > ~/.config/sway/config'
 $U systemd-run -q --user --unit=sway -E WLR_BACKENDS=headless -E WLR_RENDERER=pixman -E WLR_LIBINPUT_NO_DEVICES=1 sway
 for _ in $(seq 20); do $U test -S /run/user/1000/wayland-1 && break; sleep 0.5; done
-# The CLI starts tinge.service on demand; this test unit points it at the fake bridge.
-$U sh -c 'cat > ~/.config/systemd/user/tinge.service <<EOF
+# The CLI starts glint.service on demand; this test unit points it at the fake bridge.
+$U sh -c 'cat > ~/.config/systemd/user/glint.service <<EOF
 [Service]
-Environment=TINGE_BRIDGE_PORT=8443 TINGE_DTLS_PORT=2100 WAYLAND_DISPLAY=wayland-1
-ExecStart=/dist/tinge daemon
+Environment=GLINT_BRIDGE_PORT=8443 GLINT_DTLS_PORT=2100 WAYLAND_DISPLAY=wayland-1
+ExecStart=/dist/glint daemon
 EOF
 systemctl --user daemon-reload'
 
-T=/dist/tinge ST=/tmp/fb.stats CFG=/home/tester/.config/tinge
-TE="env TINGE_BRIDGE_PORT=8443 TINGE_DTLS_PORT=2100"
+T=/dist/glint ST=/tmp/fb.stats CFG=/home/tester/.config/glint
+TE="env GLINT_BRIDGE_PORT=8443 GLINT_DTLS_PORT=2100"
 fb() { $U sh -c "grep '^$1=' $ST | cut -d= -f2-"; }
-st() { $U sh -c "grep '^$1=' /run/user/1000/tinge/status 2>/dev/null | cut -d= -f2-"; }
+st() { $U sh -c "grep '^$1=' /run/user/1000/glint/status 2>/dev/null | cut -d= -f2-"; }
 chan() { fb last | tr ' ' '\n' | grep "^$1:" | cut -d: -f2 | tr ',' ' '; }
 near() { local r=$1 g=$2 b=$3; shift 3; [ $# = 3 ] && [ $(( ($1-r)*($1-r) < 1600 && ($2-g)*($2-g) < 1600 && ($3-b)*($3-b) < 1600 )) = 1 ]; }
 expect_chan() { local c; c=$(chan "$2"); if near "$3" "$4" "$5" $c; then ok "$1"; else bad "$1" "channel $2 = '$c', want $3 $4 $5"; fi; }
@@ -92,7 +92,7 @@ expect_chan "right channel (0) is blue" 0 0 0 255
 check "status shows live colours" grep -q "#ff0000" <<<"$(st colors)"
 
 # ── Live settings ──────────────────────────────────────────────────────────
-pid=$($U pgrep -x tinge)
+pid=$($U pgrep -x glint)
 t set brightness 50 >/dev/null; sleep 1
 c=$(chan 2); set -- $c
 check "brightness 50 dims output live" test "${1:-255}" -lt 220 -a "${1:-0}" -gt 60
@@ -100,7 +100,7 @@ t set brightness 100 >/dev/null
 t set reverse on >/dev/null; sleep 1
 expect_chan "reverse puts channel 0 on the left" 0 255 0 0
 t set reverse off >/dev/null
-check "settings applied without restarting" test "$($U pgrep -x tinge)" = "$pid" -a "$(st state)" = streaming
+check "settings applied without restarting" test "$($U pgrep -x glint)" = "$pid" -a "$(st state)" = streaming
 
 # ── Black bars ─────────────────────────────────────────────────────────────
 bg 0.2 0.375:ff0000 0.8125:00ff00 1:0000ff
@@ -142,9 +142,9 @@ check "a refused start does not take the area" [ "$(fb starts)" = 0 ]
 bridge
 t start >/dev/null; wait_state streaming
 stops=$(fb stops)
-$U systemctl --user stop tinge.service; sleep 0.5
+$U systemctl --user stop glint.service; sleep 0.5
 check "SIGTERM releases the area" test "$(fb status)" = inactive -a "$(fb stops)" -gt "$stops"
-check "socket removed on exit" sh -c "! $U test -e /run/user/1000/tinge/control.sock"
+check "socket removed on exit" sh -c "! $U test -e /run/user/1000/glint/control.sock"
 
 podman rm -f $CT >/dev/null
 echo "e2e: $pass passed, $fail failed"

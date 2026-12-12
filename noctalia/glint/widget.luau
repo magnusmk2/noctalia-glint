@@ -2,14 +2,14 @@
 -- Left click opens the panel, right click starts or stops sync, scroll sets brightness.
 -- The status file is read asynchronously: every 2 s when idle, 4x a second when live.
 
-local T = require("./tinge.luau")
+local T = require("./glint.luau")
 
-local PANEL_ID = "magnus/tinge:panel"
+local PANEL_ID = "magnus/glint:panel"
 local IDLE_MS = 2000
 local LIVE_MS = 250
 
 local bin = T.binary(noctalia.getenv("HOME"), noctalia.fileExists)
-local statusPath = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/tinge/status"
+local statusPath = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/glint/status"
 local status = T.parseStatus(nil)
 local inFlight = false
 local stalled = 0
@@ -56,7 +56,7 @@ local function poll()
     status = T.parseStatus(contents)
     local active = T.isActive(status)
     -- The Control Center tile has no tick of its own; it watches this.
-    if noctalia.state.get("tinge.active") ~= active then noctalia.state.set("tinge.active", active) end
+    if noctalia.state.get("glint.active") ~= active then noctalia.state.set("glint.active", active) end
     noctalia.setUpdateInterval(if active then LIVE_MS else IDLE_MS)
     paint()
   end
@@ -68,7 +68,7 @@ local function run(argv, onDone)
   local ok = noctalia.runAsync(argv, function(result)
     busy = false
     if result.exitCode ~= 0 then
-      local detail = string.match(result.stderr or "", "^tinge: ([^\n]*)") or result.stderr or ""
+      local detail = string.match(result.stderr or "", "^glint: ([^\n]*)") or result.stderr or ""
       noctalia.notifyError(tr("error.title"), detail ~= "" and detail or tr("error.exit_code", { code = result.exitCode }))
     end
     if onDone then onDone() end

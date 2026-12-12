@@ -1,4 +1,4 @@
-//! tinge: native screen-to-Hue sync for Wayland, controlled from a Noctalia panel.
+//! glint: native screen-to-Hue sync for Wayland, controlled from a Noctalia panel.
 
 mod bars;
 mod bridge;
@@ -15,12 +15,12 @@ use std::os::unix::net::UnixStream;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: tinge <command>
+const USAGE: &str = "usage: glint <command>
 
   start | stop | toggle     sync the screen to the selected entertainment area
   identify                  light each channel in turn, left to right
   status                    print the daemon status (key=value)
-  set <key> <value>         change a setting live (see `tinge keys`)
+  set <key> <value>         change a setting live (see `glint keys`)
   refresh                   re-read areas and displays for the panel
   probe                     read-only diagnostics: displays, area, regions, capture speed
   pair --ip <address>       pair with a bridge (press its link button first)
@@ -56,7 +56,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("tinge: {e}");
+            eprintln!("glint: {e}");
             ExitCode::FAILURE
         }
     }
@@ -99,13 +99,13 @@ fn control(line: &str, spawn: bool) -> Result<String, String> {
 
 fn start_daemon() -> Result<(), String> {
     // Prefer the user unit (journal logs, systemd lifecycle); fall back to a detached child.
-    let unit = Command::new("systemctl").args(["--user", "start", "tinge.service"]).stderr(Stdio::null()).status();
+    let unit = Command::new("systemctl").args(["--user", "start", "glint.service"]).stderr(Stdio::null()).status();
     if !matches!(unit, Ok(s) if s.success()) {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let log_dir = std::env::var_os("XDG_STATE_HOME")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"))
-            .join("tinge");
+            .join("glint");
         std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
         let log = std::fs::File::create(log_dir.join("daemon.log")).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(exe);
@@ -126,12 +126,12 @@ fn start_daemon() -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    Err("the daemon did not start; see `journalctl --user -u tinge` or ~/.local/state/tinge/daemon.log".into())
+    Err("the daemon did not start; see `journalctl --user -u glint` or ~/.local/state/glint/daemon.log".into())
 }
 
 fn pair(ip: &str) -> Result<String, String> {
     let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
-    let device = format!("tinge#{}", host.trim().chars().take(19).collect::<String>());
+    let device = format!("glint#{}", host.trim().chars().take(19).collect::<String>());
     eprintln!("Press the link button on the bridge, then wait (30 s)...");
     let until = Instant::now() + Duration::from_secs(30);
     loop {
@@ -148,7 +148,7 @@ fn pair(ip: &str) -> Result<String, String> {
 }
 
 /// Reuse a huectl (Lumen) pairing and carry over its sync settings. The key is
-/// copied into tinge's own 0600 file and never printed.
+/// copied into glint's own 0600 file and never printed.
 fn import_huectl(path: Option<&str>) -> Result<String, String> {
     let path = path.map(std::path::PathBuf::from).unwrap_or_else(|| {
         std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/huectl/config.json")

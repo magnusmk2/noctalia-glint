@@ -1,5 +1,5 @@
--- Unit tests for tinge.luau. Run: luau tests/tinge_test.luau (from the plugin dir).
-local T = require("../tinge")
+-- Unit tests for glint.luau. Run: luau tests/glint_test.luau (from the plugin dir).
+local T = require("../glint")
 
 local failures = 0
 local function check(name, cond)
@@ -36,10 +36,10 @@ check("active", T.isActive(T.parseStatus("state=identifying")) and not T.isActiv
 check("scroll up brighter", T.scrollBrightness(80, -2) == 90)
 check("scroll clamps", T.scrollBrightness(98, -3) == 100 and T.scrollBrightness(3, 4) == 1)
 check("indexOf", T.indexOf(T.INTENSITIES, "high") == 4 and T.indexOf(T.INTENSITIES, "x") == 1)
-local a = T.argv("tinge", "set", "brightness", "50")
-check("argv", #a == 4 and a[1] == "tinge" and a[4] == "50")
-check("binary local", T.binary("/h", function(p) return p == "/h/.local/bin/tinge" end) == "/h/.local/bin/tinge")
-check("binary path", T.binary("/h", function() return false end) == "tinge")
+local a = T.argv("glint", "set", "brightness", "50")
+check("argv", #a == 4 and a[1] == "glint" and a[4] == "50")
+check("binary local", T.binary("/h", function(p) return p == "/h/.local/bin/glint" end) == "/h/.local/bin/glint")
+check("binary path", T.binary("/h", function() return false end) == "glint")
 
 if failures > 0 then error(failures .. " failure(s)") end
-print("tinge_test: all passed")
+print("glint_test: all passed")

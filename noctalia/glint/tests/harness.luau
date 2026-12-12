@@ -1,6 +1,6 @@
 -- Host stubs for running widget.luau / panel.luau under plain luau. Records UI trees,
 -- commands, notifications and file reads so cases can assert on effects.
-H = { files = { ["/h/.local/bin/tinge"] = "bin" }, state = {}, runs = {}, notices = {}, tree = nil, tooltip = nil, interval = nil, frameTick = false, config = {}, osd = nil, closed = false }
+H = { files = { ["/h/.local/bin/glint"] = "bin" }, state = {}, runs = {}, notices = {}, tree = nil, tooltip = nil, interval = nil, frameTick = false, config = {}, osd = nil, closed = false }
 
 local function node(kind) return function(props, children) return { kind = kind, props = props or {}, children = children or {} } end end
 ui = {}
