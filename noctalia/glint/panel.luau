@@ -20,6 +20,7 @@ local radiusScale = 1
 local closeButton = true
 local sinceRead = 0
 local reading = false
+local lastStatus = nil
 local render
 
 local function tr(key, subst) return noctalia.tr(key, subst) end
@@ -35,9 +36,14 @@ local function readStatus(onDone)
   reading = true
   readFile(runDir .. "/status", function(contents)
     reading = false
-    status = T.parseStatus(contents)
+    -- Polled 4x a second while open: rebuild only when something changed.
+    local changed = contents ~= lastStatus
+    if changed then
+      lastStatus = contents
+      status = T.parseStatus(contents)
+    end
     if onDone then onDone() end
-    render()
+    if changed or onDone then render() end
   end)
 end
 
@@ -62,6 +68,7 @@ local function run(id, argv, onOk, always)
       onOk(result)
     end
     if always then always() end
+    render() -- busy and message changed even if the status file did not
     readStatus()
   end, 30000)
   if not ok then

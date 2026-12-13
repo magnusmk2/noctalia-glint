@@ -207,7 +207,9 @@ pub fn run() -> Result<(), String> {
 fn stop_session(sh: &Arc<Shared>) {
     sh.resume.store(false, Ordering::SeqCst);
     sh.stop.store(true, Ordering::SeqCst);
-    if let Some(h) = sh.session.lock().unwrap().take() {
+    // Take the handle first: joining while holding the lock would block every `running()`.
+    let h = sh.session.lock().unwrap().take();
+    if let Some(h) = h {
         let _ = h.join();
     }
 }
@@ -216,7 +218,8 @@ fn start_session(sh: &Arc<Shared>, kind: Kind) -> Result<(), String> {
     if sh.running() {
         return Err("already running".into());
     }
-    if let Some(h) = sh.session.lock().unwrap().take() {
+    let h = sh.session.lock().unwrap().take();
+    if let Some(h) = h {
         let _ = h.join();
     }
     config::load_credentials(&sh.dir)?;
@@ -483,7 +486,9 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
     let mut last_wire: Vec<(u8, [u16; 3])> = regions.iter().map(|r| (r.channel, [0; 3])).collect();
     let t0 = Instant::now();
     let mut last = t0;
-    let mut last_probe = t0 - Duration::from_secs(1);
+    let mut last_probe = t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0);
+    let (mut probe_rows, mut bar_rows, mut bar_cols) = (false, Vec::new(), Vec::new());
+    let mut next_frame = t0;
     let mut last_status = t0;
     let mut failing_since: Option<Instant> = None;
     let (mut frames, mut cap_total) = (0u32, 0f32);
@@ -518,12 +523,17 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
             targets.resize(regions.len(), Rgb::BLACK);
         }
         let now_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        // Each capture waits for a compositor frame, so probe one axis per tick, alternating.
         if s.black_bars && frame_start - last_probe >= Duration::from_millis(250) {
             last_probe = frame_start;
-            let v = cap.capture(&output, Rect::new(0.45, 0.0, 0.55, 1.0)).map(|c| color::profiles(&c.view, Rect::FULL, 120, 1).0);
-            let h = cap.capture(&output, Rect::new(0.0, 0.45, 1.0, 0.55)).map(|c| color::profiles(&c.view, Rect::FULL, 1, 120).1);
-            if let (Ok(rows), Ok(cols)) = (v, h) {
-                detector.update(now_ms, &rows, &cols);
+            probe_rows = !probe_rows;
+            let (strip, rows, cols) = if probe_rows { (Rect::new(0.45, 0.0, 0.55, 1.0), 120, 1) } else { (Rect::new(0.0, 0.45, 1.0, 0.55), 1, 120) };
+            if let Ok(c) = cap.capture(&output, strip) {
+                let (r, c) = color::profiles(&c.view, Rect::FULL, rows, cols);
+                if probe_rows { bar_rows = r } else { bar_cols = c }
+                if !bar_rows.is_empty() && !bar_cols.is_empty() {
+                    detector.update(now_ms, &bar_rows, &bar_cols);
+                }
             }
         }
         let content = if s.black_bars { detector.applied() } else { Rect::FULL };
@@ -585,9 +595,13 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
                 }
             });
         }
-        let period = Duration::from_secs_f32(1.0 / s.fps.max(1) as f32);
-        if let Some(left) = period.checked_sub(frame_start.elapsed()) {
-            std::thread::sleep(left);
+        // Absolute schedule: a slow frame is made up by the next instead of drifting the rate.
+        next_frame += Duration::from_secs_f32(1.0 / s.fps.max(1) as f32);
+        let now = Instant::now();
+        match next_frame.checked_duration_since(now) {
+            Some(left) => std::thread::sleep(left),
+            None if now - next_frame > Duration::from_millis(100) => next_frame = now,
+            None => {}
         }
     }
     let _ = last_wire;
