@@ -1,0 +1,8 @@
+out/
+mv/
+held/
+results/
+stills/*.png
+stills/*.jpg
+__pycache__/
+raw-*/

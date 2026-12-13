@@ -4,7 +4,6 @@
 
 local T = require("./glint.luau")
 
-local PANEL_ID = "magnus/glint:panel"
 local runDir = (noctalia.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/glint"
 local bin = T.binary(noctalia.getenv("HOME"), noctalia.fileExists)
 local active = false
@@ -38,7 +37,7 @@ function onClick()
 end
 
 function onRightClick()
-  noctalia.togglePanel(PANEL_ID)
+  noctalia.togglePanel(if noctalia.state.get("glint.pinned") then T.PINNED else T.PANEL)
 end
 
 readStatus()

@@ -1,0 +1,6 @@
+FROM docker.io/library/python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core git gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu130 torch torchvision
+RUN pip install --no-cache-dir "transformers>=5.10" accelerate pillow numpy huggingface_hub jinja2 flash-linear-attention
+ENV HF_HOME=/hf LD_LIBRARY_PATH=/usr/local/nvidia/lib TRITON_LIBCUDA_PATH=/usr/local/nvidia/lib
+WORKDIR /bench

@@ -1,7 +1,9 @@
 //! Test pattern on the background layer of the first output (for capture tests).
 //! pattern BAR [top=F:RRGGBB] [bottom=F:RRGGBB] STOP:RRGGBB [STOP:RRGGBB ...]
 //! Stops are right edges 0..1 of vertical stripes; BAR is the black letterbox height as a
-//! fraction; top/bottom paint a solid band of that height over the stripes. Runs until killed.
+//! fraction; top/bottom paint a solid band of that height over the stripes.
+//! video=X0,Y0,X1,Y1:RRGGBB redraws that box with noise around the colour 10 times a second
+//! (a moving picture for Auto mode). Runs until killed.
 
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
@@ -46,6 +48,11 @@ fn main() {
         })
     };
     let (top, bottom) = (band("top="), band("bottom="));
+    let video = a[1..].iter().find_map(|s| s.strip_prefix("video=")).map(|s| {
+        let (r, c) = s.split_once(':').unwrap();
+        let v: Vec<f32> = r.split(',').map(|x| x.parse().unwrap()).collect();
+        ([v[0], v[1], v[2], v[3]], hex(c))
+    });
     let stops: Vec<(f32, [u8; 3])> = a[1..]
         .iter()
         .filter(|s| !s.contains('='))
@@ -99,7 +106,28 @@ fn main() {
     surf.damage_buffer(0, 0, w as i32, h as i32);
     surf.commit();
     eprintln!("pattern: {w}x{h}");
+    let Some((r, c)) = video else {
+        loop {
+            q.blocking_dispatch(&mut s).unwrap();
+        }
+    };
+    let (x0, y0, x1, y1) = ((r[0] * w as f32) as usize, (r[1] * h as f32) as usize, (r[2] * w as f32) as usize, (r[3] * h as f32) as usize);
+    let mut seed = 0x9e37_79b9_u32;
     loop {
-        q.blocking_dispatch(&mut s).unwrap();
+        for y in y0..y1 {
+            for x in x0..x1 {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let n = |k: u32, base: u8| (base as i32 + ((seed >> k) & 0x7f) as i32 - 64).clamp(0, 255) as u8;
+                px[(y * w + x) * 4..][..4].copy_from_slice(&[n(0, c[2]), n(8, c[1]), n(16, c[0]), 0xff]);
+            }
+        }
+        surf.attach(Some(&buf), 0, 0);
+        surf.damage_buffer(x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32);
+        surf.commit();
+        conn.flush().unwrap();
+        q.dispatch_pending(&mut s).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }

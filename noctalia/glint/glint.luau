@@ -4,6 +4,9 @@
 
 local M = {}
 
+M.PANEL = "magnus/glint:panel"
+M.PINNED = "magnus/glint:pinned"
+
 export type Status = {
   state: string, message: string, paired: boolean,
   area: string, areaName: string, output: string,
@@ -12,6 +15,7 @@ export type Status = {
   brightness: number, saturation: number, gamma: number,
   mode: string, blackBars: boolean, onStop: string,
   edge: string, depth: number, reverse: boolean, widthsMode: string, channels: string,
+  region: string, box: { number }, redetect: number,
 }
 
 export type AreaEntry = { id: string, name: string, channels: number, status: string }
@@ -75,7 +79,31 @@ function M.parseStatus(text: string?): Status
     reverse = kv.reverse == "on",
     widthsMode = kv.widths_mode or "coverage",
     channels = kv.channels or "each",
+    region = kv.region or "band",
+    box = M.parseBox(kv.box or "") or { 0, 0, 1, 1 },
+    redetect = num(kv.redetect, 30),
   }
+end
+
+-- "x0,y0,x1,y1" -> four numbers, nil when malformed.
+function M.parseBox(text: string): { number }?
+  local v = {}
+  for part in string.gmatch(text, "[^,]+") do
+    local n = tonumber(part)
+    if n == nil then return nil end
+    table.insert(v, n)
+  end
+  return if #v == 4 then v else nil
+end
+
+-- A drag from (ax, ay) to (bx, by), fractions of the preview, as a box string; nil when
+-- smaller than the daemon's 5 % minimum on either side.
+function M.dragBox(ax: number, ay: number, bx: number, by: number): string?
+  local clamp = function(v) return math.clamp(v, 0, 1) end
+  local x0, x1 = clamp(math.min(ax, bx)), clamp(math.max(ax, bx))
+  local y0, y1 = clamp(math.min(ay, by)), clamp(math.max(ay, by))
+  if x1 - x0 < 0.05 or y1 - y0 < 0.05 then return nil end
+  return string.format("%.3f,%.3f,%.3f,%.3f", x0, y0, x1, y1)
 end
 
 function M.parseCatalog(text: string?): ({ AreaEntry }, { OutputEntry })

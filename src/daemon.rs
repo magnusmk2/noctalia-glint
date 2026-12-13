@@ -1,13 +1,16 @@
 //! The daemon: a control socket, one sync session thread, and the status files the
 //! Noctalia plugin reads. Idle, it blocks in poll() and costs nothing.
 
+use crate::auto::{Auto, Sticky};
 use crate::bars::Detector;
 use crate::bridge::{Bridge, unhex};
 use crate::capture::Capturer;
 use crate::color::{self, Rect, Rgb, Smoother};
-use crate::config::{self, OnStop, Settings};
+use crate::config::{self, Capture, OnStop, Settings};
 use crate::huestream;
+use crate::hypr;
 use crate::mapping::{self, Area, Region};
+use crate::preview;
 use crate::stream::Streamer;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -38,6 +41,8 @@ pub struct Status {
     pub content: Option<Rect>,
     pub capture_ms: f32,
     pub cpu: f32,
+    /// Sampled zones and their colours, for the preview (not in the status file).
+    pub bands: Vec<(Rect, [u8; 3])>,
 }
 
 struct Shared {
@@ -50,6 +55,8 @@ struct Shared {
     session: Mutex<Option<JoinHandle<()>>>,
     /// Set when Identify interrupted a running sync; an explicit stop clears it.
     resume: AtomicBool,
+    /// Box being dragged in the panel, shown in the preview until it is set or 3 s pass.
+    draft: Mutex<Option<(Rect, Instant)>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -100,6 +107,9 @@ pub fn format_status(st: &Status, s: &Settings, paired: bool) -> String {
     kv("reverse", if s.layout.reverse { "on" } else { "off" }.into());
     kv("widths_mode", word(&s.layout.widths));
     kv("channels", if s.single { "single" } else { "each" }.into());
+    kv("region", word(&s.capture));
+    kv("redetect", s.redetect.to_string());
+    kv("box", s.custom.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>().join(","));
     out
 }
 
@@ -182,7 +192,12 @@ pub fn run() -> Result<(), String> {
         stop: AtomicBool::new(false),
         session: Mutex::new(None),
         resume: AtomicBool::new(false),
+        draft: Mutex::new(None),
     });
+    let view_sh = sh.clone();
+    if let Err(e) = preview::serve(&sh.run.join("preview.sock"), move || preview_view(&view_sh)) {
+        eprintln!("{e}");
+    }
     sh.write_status();
     if let Err(e) = write_catalog(&sh) {
         eprintln!("catalog: {e}");
@@ -200,6 +215,7 @@ pub fn run() -> Result<(), String> {
     }
     stop_session(&sh);
     let _ = std::fs::remove_file(&sock);
+    let _ = std::fs::remove_file(sh.run.join("preview.sock"));
     sh.set_status(|s| *s = Status { state: "stopped", ..Default::default() });
     Ok(())
 }
@@ -207,7 +223,9 @@ pub fn run() -> Result<(), String> {
 fn stop_session(sh: &Arc<Shared>) {
     sh.resume.store(false, Ordering::SeqCst);
     sh.stop.store(true, Ordering::SeqCst);
-    if let Some(h) = sh.session.lock().unwrap().take() {
+    // Take the handle first: joining while holding the lock would block every `running()`.
+    let h = sh.session.lock().unwrap().take();
+    if let Some(h) = h {
         let _ = h.join();
     }
 }
@@ -216,7 +234,8 @@ fn start_session(sh: &Arc<Shared>, kind: Kind) -> Result<(), String> {
     if sh.running() {
         return Err("already running".into());
     }
-    if let Some(h) = sh.session.lock().unwrap().take() {
+    let h = sh.session.lock().unwrap().take();
+    if let Some(h) = h {
         let _ = h.join();
     }
     config::load_credentials(&sh.dir)?;
@@ -267,6 +286,27 @@ fn identify(sh: &Arc<Shared>) -> Result<String, String> {
         });
     }
     Ok(String::new())
+}
+
+/// The preview shows the synced display with its zones; idle, the chosen display and the box.
+fn preview_view(sh: &Shared) -> preview::View {
+    let st = sh.status.lock().unwrap().clone();
+    let s = sh.settings.lock().unwrap().clone();
+    let live = st.state == "streaming" && !st.output.is_empty();
+    let mut outlines = Vec::new();
+    if live {
+        if let Some(c) = st.content.filter(|c| *c != Rect::FULL) {
+            outlines.push((c, [255, 255, 255], true));
+        }
+        outlines.extend(st.bands.iter().map(|(r, c)| (*r, *c, false)));
+    } else if s.capture == Capture::Custom {
+        outlines.push((s.custom_rect(), [255, 255, 255], true));
+    }
+    let draft = *sh.draft.lock().unwrap();
+    if let Some((r, _)) = draft.filter(|(_, at)| at.elapsed() < Duration::from_secs(3)) {
+        outlines.push((r, [255, 210, 0], false));
+    }
+    preview::View { output: if live { Some(st.output) } else { s.output }, outlines }
 }
 
 /// Handle one client; returns true to quit.
@@ -334,6 +374,16 @@ fn handle(sh: &Arc<Shared>, conn: UnixStream) -> bool {
                 }
                 Err(e) => reply(Err(e)),
             }
+        }
+        ["draft", value @ ..] => {
+            let res = match value.join(" ").as_str() {
+                "clear" => Ok(None),
+                v => config::parse_box(v).map(|[x0, y0, x1, y1]| Some((Rect::new(x0, y0, x1, y1), Instant::now()))),
+            };
+            reply(res.map(|d| {
+                *sh.draft.lock().unwrap() = d;
+                String::new()
+            }))
         }
         ["quit"] => {
             reply(Ok(String::new()));
@@ -470,10 +520,23 @@ fn identify_loop(sh: &Shared, area: &Area, regions: &[Region], streamer: &mut St
     Ok(())
 }
 
+/// Feed Auto a full-display frame; every fourth frame (~2 s) look for the picture again,
+/// kept inside its window when Hyprland says where the windows are.
+fn look_for_picture(cap: &mut Capturer, output: &str, auto: &mut Auto, sticky: &mut Sticky, windows: Option<&hypr::Windows>, redetect: u32) {
+    let Ok(c) = cap.capture(output, Rect::FULL) else { return };
+    auto.feed(&c.view);
+    if auto.frames() < 4 || !auto.frames().is_multiple_of(4) {
+        return;
+    }
+    let found = auto.find().map(|f| windows.and_then(|w| w.around(f)).and_then(|w| f.intersect(w)).unwrap_or(f));
+    sticky.offer(found, (redetect / 2).max(2)); // looks are ~2 s apart
+}
+
 fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut Capturer, streamer: &mut Streamer) -> Result<(), String> {
     let mut rev = sh.rev.load(Ordering::SeqCst);
     let mut regions = mapping::resolve(area, &s.layout);
     let mut output = output.to_string();
+    let mut auto_output = output.clone();
     let mut look = s.look();
     let mut mode = s.sample_mode();
     let mut smoother = Smoother::default();
@@ -483,7 +546,12 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
     let mut last_wire: Vec<(u8, [u16; 3])> = regions.iter().map(|r| (r.channel, [0; 3])).collect();
     let t0 = Instant::now();
     let mut last = t0;
-    let mut last_probe = t0 - Duration::from_secs(1);
+    let mut last_probe = t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0);
+    let (mut probe_rows, mut bar_rows, mut bar_cols) = (false, Vec::new(), Vec::new());
+    let (mut auto, mut sticky, mut last_look) = (Auto::default(), Sticky::default(), t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0));
+    // Hyprland's view of the display, asked once a second while in Auto.
+    let (mut windows, mut last_ask) = (None::<hypr::Windows>, last_look);
+    let mut next_frame = t0;
     let mut last_status = t0;
     let mut failing_since: Option<Instant> = None;
     let (mut frames, mut cap_total) = (0u32, 0f32);
@@ -515,18 +583,53 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
             if !s.black_bars {
                 detector = Detector::default();
             }
+            if s.capture != Capture::Auto || output != auto_output {
+                (auto, sticky, windows) = (Auto::default(), Sticky::default(), None);
+                auto_output = output.clone();
+            }
             targets.resize(regions.len(), Rgb::BLACK);
         }
         let now_ms = t0.elapsed().as_secs_f32() * 1000.0;
-        if s.black_bars && frame_start - last_probe >= Duration::from_millis(250) {
+        // The part of the display the band is laid out in.
+        let frame = match s.capture {
+            Capture::Band => Rect::FULL,
+            Capture::Custom => s.custom_rect(),
+            Capture::Auto => {
+                if frame_start - last_ask >= Duration::from_secs(1) {
+                    last_ask = frame_start;
+                    let was = windows.as_ref().is_some_and(|w| w.fullscreen);
+                    windows = hypr::windows(&output);
+                    if was && !windows.as_ref().is_some_and(|w| w.fullscreen) {
+                        detector = Detector::default();
+                    }
+                }
+                if windows.as_ref().is_some_and(|w| w.fullscreen) {
+                    Rect::FULL // a fullscreen window is the picture; only black bars come off
+                } else {
+                    if frame_start - last_look >= Duration::from_millis(500) {
+                        last_look = frame_start;
+                        look_for_picture(cap, &output, &mut auto, &mut sticky, windows.as_ref(), s.redetect);
+                    }
+                    sticky.current().unwrap_or(Rect::FULL)
+                }
+            }
+        };
+        // Auto leaves bars out itself (they do not move), except over a fullscreen window.
+        let bars = s.black_bars && (s.capture != Capture::Auto || windows.as_ref().is_some_and(|w| w.fullscreen));
+        // Each capture waits for a compositor frame, so probe one axis per tick, alternating.
+        if bars && frame_start - last_probe >= Duration::from_millis(250) {
             last_probe = frame_start;
-            let v = cap.capture(&output, Rect::new(0.45, 0.0, 0.55, 1.0)).map(|c| color::profiles(&c.view, Rect::FULL, 120, 1).0);
-            let h = cap.capture(&output, Rect::new(0.0, 0.45, 1.0, 0.55)).map(|c| color::profiles(&c.view, Rect::FULL, 1, 120).1);
-            if let (Ok(rows), Ok(cols)) = (v, h) {
-                detector.update(now_ms, &rows, &cols);
+            probe_rows = !probe_rows;
+            let (strip, rows, cols) = if probe_rows { (Rect::new(0.45, 0.0, 0.55, 1.0), 120, 1) } else { (Rect::new(0.0, 0.45, 1.0, 0.55), 1, 120) };
+            if let Ok(c) = cap.capture(&output, frame.place(strip)) {
+                let (r, c) = color::profiles(&c.view, Rect::FULL, rows, cols);
+                if probe_rows { bar_rows = r } else { bar_cols = c }
+                if !bar_rows.is_empty() && !bar_cols.is_empty() {
+                    detector.update(now_ms, &bar_rows, &bar_cols);
+                }
             }
         }
-        let content = if s.black_bars { detector.applied() } else { Rect::FULL };
+        let content = frame.place(if bars { detector.applied() } else { Rect::FULL });
         let placed: Vec<Rect> = regions.iter().map(|r| content.place(r.rect)).collect();
         let union = placed.iter().copied().reduce(Rect::union).unwrap_or(Rect::FULL);
         let cap_start = Instant::now();
@@ -571,6 +674,7 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
                 cpu_mark = (Instant::now(), t);
             }
             let colors: Vec<String> = out.iter().map(|c| c.hex()).collect();
+            let bands: Vec<(Rect, [u8; 3])> = placed.iter().zip(out).map(|(r, c)| (*r, c.srgb8())).collect();
             let widths: Vec<f32> = regions.iter().map(|r| r.rect.w()).collect();
             let out_name = output.clone();
             sh.set_status(|st| {
@@ -580,14 +684,19 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
                 st.widths = widths;
                 st.output = out_name;
                 st.content = Some(content);
+                st.bands = bands;
                 if let Some(c) = cpu {
                     st.cpu = c;
                 }
             });
         }
-        let period = Duration::from_secs_f32(1.0 / s.fps.max(1) as f32);
-        if let Some(left) = period.checked_sub(frame_start.elapsed()) {
-            std::thread::sleep(left);
+        // Absolute schedule: a slow frame is made up by the next instead of drifting the rate.
+        next_frame += Duration::from_secs_f32(1.0 / s.fps.max(1) as f32);
+        let now = Instant::now();
+        match next_frame.checked_duration_since(now) {
+            Some(left) => std::thread::sleep(left),
+            None if now - next_frame > Duration::from_millis(100) => next_frame = now,
+            None => {}
         }
     }
     let _ = last_wire;

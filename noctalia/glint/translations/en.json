@@ -33,7 +33,9 @@
     "stop": "Stop",
     "identify_tip": "Light each channel in turn, left to right, then restore the lights",
     "refresh": "Re-read areas and displays",
-    "close": "Close"
+    "close": "Close",
+    "pin": "Pin: keep the panel open",
+    "unpin": "Unpin"
   },
   "pair": {
     "title": "Connect a Hue bridge",
@@ -48,7 +50,10 @@
     "display": "Display",
     "pick": "Choose…",
     "area_entry": "{name} ({n} channels)",
-    "rotated": "(rotated)"
+    "rotated": "(rotated)",
+    "region": "Region",
+    "redetect": "Redetect after",
+    "unpin_to_change": "Unpin the panel to change this"
   },
   "look": {
     "title": "Look",
@@ -133,5 +138,20 @@
   "channels_tip": {
     "each": "Each channel follows its own part of the screen.",
     "single": "All channels show one colour: the average of the whole band."
+  },
+  "region": {
+    "band": "Band",
+    "auto": "Auto",
+    "custom": "Box"
+  },
+  "region_tip": {
+    "band": "Sample a band along the edge of the whole display.",
+    "auto": "Find the moving picture (a video or game) and sample its edge. Rechecks every 2 s.",
+    "custom": "Sample the edge of a box you draw on the preview."
+  },
+  "screen": {
+    "band": "Drag on the preview to draw a capture box.",
+    "auto": "Auto follows the moving picture. Drag on the preview to draw a box instead.",
+    "custom": "Capturing inside your box. Drag on the preview to redraw it."
   }
 }

@@ -4,7 +4,6 @@
 
 local T = require("./glint.luau")
 
-local PANEL_ID = "magnus/glint:panel"
 local IDLE_MS = 2000
 local LIVE_MS = 250
 
@@ -85,7 +84,7 @@ function update()
 end
 
 function onClick()
-  noctalia.togglePanel(PANEL_ID)
+  noctalia.togglePanel(if noctalia.state.get("glint.pinned") then T.PINNED else T.PANEL)
 end
 
 function onRightClick()

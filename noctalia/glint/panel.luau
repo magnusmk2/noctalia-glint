@@ -20,6 +20,10 @@ local radiusScale = 1
 local closeButton = true
 local sinceRead = 0
 local reading = false
+local lastStatus = nil
+-- Opened as the persistent "pinned" entry: stays open until unpinned. Persistent panels
+-- cannot hold ui.select yet, so area and display show as text there.
+local pinned = false
 local render
 
 local function tr(key, subst) return noctalia.tr(key, subst) end
@@ -35,9 +39,14 @@ local function readStatus(onDone)
   reading = true
   readFile(runDir .. "/status", function(contents)
     reading = false
-    status = T.parseStatus(contents)
+    -- Polled 4x a second while open: rebuild only when something changed.
+    local changed = contents ~= lastStatus
+    if changed then
+      lastStatus = contents
+      status = T.parseStatus(contents)
+    end
     if onDone then onDone() end
-    render()
+    if changed or onDone then render() end
   end)
 end
 
@@ -62,6 +71,7 @@ local function run(id, argv, onOk, always)
       onOk(result)
     end
     if always then always() end
+    render() -- busy and message changed even if the status file did not
     readStatus()
   end, 30000)
   if not ok then
@@ -155,6 +165,55 @@ local function preview()
   return ui.row({ key = "preview", gap = 3 }, cells)
 end
 
+-- Live screen from the daemon (pixel stream), with the sampled zones outlined. Dragging
+-- draws a capture box: shown live via `glint draft`, saved with `set box` on release.
+local SCREEN_W, SCREEN_MAX_H = 392, 300
+local drag = nil -- { ax, ay, bx, by }
+local draftAge, draftBusy = 0, false
+
+local function shownOutput()
+  local name = if T.isActive(status) and status.output ~= "" then status.output elseif status.setOutput ~= "" then status.setOutput else nil
+  for _, o in outputs do
+    if name == nil or o.name == name then return o end
+  end
+  return nil
+end
+
+local function sendDraft(text)
+  if draftBusy then return end
+  draftBusy, draftAge = true, 0
+  if not noctalia.runAsync(T.argv(bin, "draft", text), function() draftBusy = false end, 5000) then draftBusy = false end
+end
+
+local function screen()
+  local o = shownOutput()
+  local w, h = 16, 9
+  if o then
+    local a, b = string.match(o.size, "^(%d+)x(%d+)$")
+    if a then w, h = tonumber(a), tonumber(b) end
+  end
+  local height = math.min(math.floor(SCREEN_W * h / w + 0.5), SCREEN_MAX_H)
+  local function at(x, y) return tonumber(x) or 0, tonumber(y) or 0 end
+  return ui.pixelStream({
+    key = "screen", path = runDir .. "/preview.sock", width = SCREEN_W, height = height, radius = 6 * radiusScale,
+    onPointerDown = function(x, y) local ax, ay = at(x, y); drag = { ax, ay, ax, ay } end,
+    onPointerMove = function(x, y)
+      if not drag then return end
+      drag[3], drag[4] = at(x, y)
+      local box = T.dragBox(drag[1], drag[2], drag[3], drag[4])
+      if box and draftAge >= 100 then sendDraft(box) end
+    end,
+    onPointerUp = function(x, y)
+      if not drag then return end
+      drag[3], drag[4] = at(x, y)
+      local box = T.dragBox(drag[1], drag[2], drag[3], drag[4])
+      drag = nil
+      if box then set("box", box) end
+    end,
+    onPointerCancel = function() drag = nil; noctalia.runAsync(T.argv(bin, "draft", "clear"), function() end, 5000) end,
+  })
+end
+
 local function stateLine()
   if status.state == "streaming" then
     return tr("line.streaming", { area = status.areaName, output = status.output, fps = string.format("%.0f", status.fps), cpu = string.format("%.1f", status.cpu) })
@@ -186,6 +245,8 @@ local function heroCard()
   })
   local err = if message ~= nil then message elseif status.state == "error" and status.message ~= "" then { text = status.message, error = true } else nil
   return card("hero", nil, {
+    screen(),
+    label(tr(if status.region == "custom" then "screen.custom" elseif status.region == "auto" then "screen.auto" else "screen.band"), 11, "on_surface_variant", { key = "screen-hint", maxLines = 2 }),
     preview(),
     ui.row({ align = "center", gap = 6 }, {
       label(stateLine(), 12, if status.state == "error" then "error" else "on_surface_variant", { flexGrow = 1 }),
@@ -249,11 +310,18 @@ local function sourceCard()
     if a.id == status.setArea or (status.setArea == "" and a.id == status.area) then areaIdx = i end
   end
   local outNames, outIdx = {}, 0
-  local usable = {}
-  for _, o in outputs do
-    table.insert(usable, o)
+  for i, o in outputs do
     table.insert(outNames, o.name .. "  " .. o.size .. (if o.rotated then "  " .. tr("source.rotated") else ""))
-    if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = #usable end
+    if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = i end
+  end
+  if pinned then
+    local hint = { tooltip = tr("source.unpin_to_change"), flexGrow = 1 }
+    return card("source", tr("source.title"), {
+      field("area", tr("source.area"), label(areaNames[areaIdx] or tr("source.pick"), 12, "on_surface_variant", hint)),
+      field("output", tr("source.display"), label(outNames[outIdx] or tr("source.pick"), 12, "on_surface_variant", hint)),
+      field("region", tr("source.region"), choices("region", { "band", "auto", "custom" }, status.region, "region", function(v) set("region", v) end)),
+      if status.region == "auto" then field("redetect", tr("source.redetect"), slider("redetect", "redetect", 5, 60, 5, status.redetect, " s")) else nil,
+    })
   end
   return card("source", tr("source.title"), {
     field("area", tr("source.area"), ui.select({
@@ -263,9 +331,11 @@ local function sourceCard()
     })),
     field("output", tr("source.display"), ui.select({
       key = "output-select", options = outNames, selectedIndex = if outIdx > 0 then outIdx - 1 else nil,
-      placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #usable > 0, flexGrow = 1,
-      onChange = function(i, text) local o = usable[picked(outNames, i, text) or 0]; if o then set("output", o.name) end end,
+      placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #outputs > 0, flexGrow = 1,
+      onChange = function(i, text) local o = outputs[picked(outNames, i, text) or 0]; if o then set("output", o.name) end end,
     })),
+    field("region", tr("source.region"), choices("region", { "band", "auto", "custom" }, status.region, "region", function(v) set("region", v) end)),
+    if status.region == "auto" then field("redetect", tr("source.redetect"), slider("redetect", "redetect", 5, 60, 5, status.redetect, " s")) else nil,
   })
 end
 
@@ -301,6 +371,13 @@ render = function()
     label(tr("title"), 16, "on_surface", { fontWeight = "bold", flexGrow = 1 }),
     ui.button({ key = "refresh", glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = tr("actions.refresh"),
       enabled = busy == nil, onClick = function() run("refresh", T.argv(bin, "refresh"), nil, readCatalog) end }),
+    ui.button({ key = "pin", glyph = if pinned then "pinned-off" else "pin", variant = "ghost", controlSize = "sm",
+      tooltip = tr(if pinned then "actions.unpin" else "actions.pin"), onClick = function()
+        -- Swap to the other entry: the persistent one stays open until unpinned.
+        local argv = if pinned then { "noctalia", "msg", "panel-open", T.PANEL } else { "noctalia", "msg", "panel-open", T.PINNED, "pinned" }
+        noctalia.runAsync(argv, function() end, 5000)
+        panel.close()
+      end }),
   }
   if closeButton then
     table.insert(header, ui.button({ key = "close", glyph = "x", variant = "ghost", controlSize = "sm", tooltip = tr("actions.close"), onClick = function() panel.close() end }))
@@ -314,6 +391,7 @@ render = function()
 end
 
 function onFrameTick(dt)
+  draftAge += dt
   sinceRead += dt
   if sinceRead >= POLL_MS then
     sinceRead = 0
@@ -321,7 +399,9 @@ function onFrameTick(dt)
   end
 end
 
-function onOpen(_context)
+function onOpen(context)
+  pinned = context == "pinned"
+  if pinned then noctalia.state.set("glint.pinned", true) end
   radiusScale = noctalia.getSetting("shell.corner_radius_scale") or 1
   closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
   message = nil
@@ -338,5 +418,6 @@ function onOpen(_context)
 end
 
 function onClose()
+  if pinned then noctalia.state.set("glint.pinned", false) end
   panel.setNeedsFrameTick(false)
 end
