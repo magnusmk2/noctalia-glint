@@ -1,5 +1,6 @@
 //! glint: native screen-to-Hue sync for Wayland, controlled from a Noctalia panel.
 
+mod auto;
 mod bars;
 mod bridge;
 mod capture;
@@ -8,6 +9,7 @@ mod config;
 mod daemon;
 mod huestream;
 mod mapping;
+mod preview;
 mod stream;
 
 use std::io::{Read, Write};
@@ -21,6 +23,7 @@ const USAGE: &str = "usage: glint <command>
   identify                  light each channel in turn, left to right
   status                    print the daemon status (key=value)
   set <key> <value>         change a setting live (see `glint keys`)
+  draft <x0,y0,x1,y1|clear> show a box in the panel preview without saving it
   refresh                   re-read areas and displays for the panel
   probe [display]           read-only diagnostics: displays, area, regions, capture speed, sampled colours
   pair --ip <address>       pair with a bridge (press its link button first)
@@ -33,7 +36,7 @@ intensity instant|subtle|moderate|high|intense
 brightness 1..100  saturation 0..300  gamma 50..300  mode vivid|natural
 black_bars on|off  on_stop restore|leave|off
 edge auto|bottom|top  depth 2..100  reverse on|off  widths coverage|equal
-channels each|single";
+channels each|single  region band|auto|custom  box x0,y0,x1,y1 (0..1, sets custom)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,6 +53,8 @@ fn main() -> ExitCode {
         ["probe", display] => probe(Some(display)),
         [cmd @ ("start" | "stop" | "toggle" | "identify" | "refresh" | "quit")] => control(cmd, *cmd != "stop" && *cmd != "quit"),
         ["set", key, value @ ..] if !value.is_empty() => control(&format!("set {key} {}", value.join(" ")), true),
+        // Preview-only box while dragging in the panel; never starts the daemon.
+        ["draft", value @ ..] if !value.is_empty() => control(&format!("draft {}", value.join(" ")), false),
         _ => Err(USAGE.to_string()),
     };
     match res {

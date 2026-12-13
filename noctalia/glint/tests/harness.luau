@@ -4,7 +4,7 @@ H = { files = { ["/h/.local/bin/glint"] = "bin" }, state = {}, runs = {}, notice
 
 local function node(kind) return function(props, children) return { kind = kind, props = props or {}, children = children or {} } end end
 ui = {}
-for _, k in { "column", "row", "scroll", "box", "label", "glyph", "button", "select", "slider", "toggle", "input", "spacer", "separator" } do ui[k] = node(k) end
+for _, k in { "column", "row", "scroll", "box", "label", "glyph", "button", "select", "slider", "toggle", "input", "spacer", "separator", "pixelStream" } do ui[k] = node(k) end
 
 noctalia = {
   state = {

@@ -38,6 +38,18 @@ pub enum OnStop {
     Off,
 }
 
+/// Which part of the display is sampled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Capture {
+    /// The edge band of the whole display (layout `edge` and `depth`).
+    Band,
+    /// The band of the moving picture Glint finds on screen.
+    Auto,
+    /// The band of a box the user drew.
+    Custom,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -57,6 +69,11 @@ pub struct Settings {
     pub layout: Layout,
     /// One colour (the whole band) on every channel instead of one region per channel.
     pub single: bool,
+    #[serde(rename = "region")]
+    pub capture: Capture,
+    /// Custom box x0, y0, x1, y1, normalised to the display.
+    #[serde(rename = "box")]
+    pub custom: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,11 +98,30 @@ impl Default for Settings {
             on_stop: OnStop::Restore,
             layout: Layout::default(),
             single: false,
+            capture: Capture::Band,
+            custom: [0.0, 0.0, 1.0, 1.0],
         }
     }
 }
 
+/// `x0,y0,x1,y1` (commas or spaces), normalised; at least 5 % on each side.
+pub fn parse_box(value: &str) -> Result<[f32; 4], String> {
+    let v: Vec<f32> = value.split([',', ' ']).filter(|p| !p.is_empty()).map(str::parse).collect::<Result<_, _>>().map_err(|_| format!("'{value}' is not four numbers"))?;
+    let [x0, y0, x1, y1] = v[..] else { return Err(format!("'{value}' is not four numbers x0,y0,x1,y1")) };
+    let r = crate::color::Rect::new(x0, y0, x1, y1);
+    if r.w() < 0.05 || r.h() < 0.05 {
+        return Err("the box must be at least 5 % wide and high".into());
+    }
+    Ok([r.x0, r.y0, r.x1, r.y1])
+}
+
 impl Settings {
+    /// The custom box as a rect.
+    pub fn custom_rect(&self) -> crate::color::Rect {
+        let [x0, y0, x1, y1] = self.custom;
+        crate::color::Rect::new(x0, y0, x1, y1)
+    }
+
     pub fn look(&self) -> Look {
         let (response_ms, cut_boost) = self.intensity.response();
         Look {
@@ -141,6 +177,18 @@ impl Settings {
                     "single" => true,
                     _ => return Err(format!("'{value}' is not each or single")),
                 }
+            }
+            "region" => {
+                self.capture = match value {
+                    "band" => Capture::Band,
+                    "auto" => Capture::Auto,
+                    "custom" => Capture::Custom,
+                    _ => return Err(format!("'{value}' is not band, auto or custom")),
+                }
+            }
+            "box" => {
+                self.custom = parse_box(value)?;
+                self.capture = Capture::Custom;
             }
             _ => return Err(format!("unknown setting '{key}'")),
         }
@@ -216,6 +264,13 @@ mod tests {
         s.set("depth", "15").unwrap();
         s.set("black_bars", "off").unwrap();
         s.set("on_stop", "off").unwrap();
+        s.set("region", "auto").unwrap();
+        assert_eq!(s.capture, Capture::Auto);
+        s.set("box", "0.9, 0.1 0.1,0.6").unwrap();
+        assert_eq!((s.capture, s.custom), (Capture::Custom, [0.1, 0.1, 0.9, 0.6]));
+        assert!(s.set("box", "0.1,0.1,0.12,0.9").is_err());
+        assert!(s.set("box", "0.1,0.1,0.9").is_err());
+        assert!(s.set("region", "corner").is_err());
         assert!(s.set("brightness", "0").is_err());
         assert!(s.set("intensity", "loud").is_err());
         assert!(s.set("nope", "1").is_err());

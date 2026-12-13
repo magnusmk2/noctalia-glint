@@ -1,9 +1,11 @@
 # Glint
 
 Sync Philips Hue entertainment lights to your screen from the Noctalia bar. The bar
-widget shows one live swatch per Hue channel; the panel has the strip preview,
-start/stop, area and display choice, response, brightness, saturation, colour mode,
-black-bar handling, band layout and what happens when sync stops.
+widget shows one live swatch per Hue channel; the panel has a live preview of the
+display with the sampled zones outlined, the strip preview, start/stop, area and
+display choice, the capture region (Band, Auto, or a Box you drag on the preview),
+response, brightness, saturation, colour mode, black-bar handling, band layout and what
+happens when sync stops.
 
 The work is done by the `glint` daemon (Rust): it copies only the screen band the
 lights sample (wlr-screencopy), and streams to the bridge over DTLS in the same
@@ -13,7 +15,7 @@ process. There are no helper processes, and it does no work when idle.
 
 | ID | Entries |
 | --- | --- |
-| `magnus/glint` | widget `status`, panel `panel` |
+| `magnus/glint` | widget `status`, panel `panel`, shortcut `toggle` |
 
 Open the panel from IPC:
 

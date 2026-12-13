@@ -5,3 +5,4 @@ results/
 stills/*.png
 stills/*.jpg
 __pycache__/
+raw-*/

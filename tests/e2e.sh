@@ -192,6 +192,48 @@ t stop >/dev/null
 check "stop clears the error back to idle" test "$(st state)" = idle -a -z "$(st message)"
 t set output HEADLESS-1 >/dev/null
 
+# ── Panel preview (pixel stream) ───────────────────────────────────────────
+$U mkdir -p /tmp/s && podman cp "$D/container/stream.py" $CT:/tmp/s/stream.py
+pv() { $U python3 /tmp/s/stream.py /run/user/1000/glint/preview.sock "$@"; }
+t refresh >/dev/null
+out=$(pv 0.2,0.5 0.9,0.5)
+check "idle preview: frame fits 480 px with the display's shape" grep -q "^480 300 " <<<"$out"
+check "idle preview shows the screen (red stripe)" grep -q "^0.2,0.5 255 0 0" <<<"$out"
+check "preview is paced to at most 4 fps" test "$(head -1 <<<"$out" | cut -d' ' -f3)" -ge 200
+t set region band >/dev/null; t set edge bottom >/dev/null; t set depth 20 >/dev/null
+t start >/dev/null; wait_state streaming; sleep 1
+out=$(pv 0.2,0.7967 0.2,0.5)
+# The band (y 0.8..1) is outlined in its live colour inside a 1 px dark edge.
+check "live preview outlines the sampled band" grep -q "^0.2,0.7967 0 0 0" <<<"$out"
+check "inside the band the picture is untouched" grep -q "^0.2,0.5 255 0 0" <<<"$out"
+t draft 0.1,0.1,0.5,0.5 >/dev/null
+out=$(pv 0.3,0.103)
+check "a draft box is drawn in the preview" grep -q "^0.3,0.103 255 210 0" <<<"$out"
+out=$(t draft 0.1,0.1 2>&1); check "a malformed draft is refused" grep -q "four numbers" <<<"$out"
+t stop >/dev/null; wait_state idle
+
+# ── Capture region: Auto and a custom box ──────────────────────────────────
+# A noisy "video" (mean ~#40a0e0) in a box over the stripes; Auto must find the box.
+bg 0 0.375:ff0000 0.8125:00ff00 1:0000ff video=0.25,0.2,0.65,0.6:40a0e0
+close() { awk -v a="$1" -v b="$2" 'BEGIN{split(a,x,",");split(b,y,",");for(i=1;i<=4;i++){d=x[i]-y[i];if(d<0)d=-d;if(d>0.03)exit 1}}'; }
+t set channels each >/dev/null; t set depth 20 >/dev/null; t set edge bottom >/dev/null
+t set region auto >/dev/null
+t start >/dev/null; wait_state streaming
+for _ in $(seq 75); do close "$(st content)" 0.25,0.2,0.65,0.6 && break; sleep 0.2; done
+check "auto finds the moving picture" close "$(st content)" 0.25,0.2,0.65,0.6
+check "auto status reports the region" test "$(st region)" = auto
+sleep 1
+for c in 0 1 2; do expect_chan "auto samples the picture, channel $c" $c 64 160 224; done
+t set box 0,0,0.375,1 >/dev/null; sleep 1
+check "a custom box switches the region" test "$(st region)" = custom -a "$(st box)" = 0.000,0.000,0.375,1.000
+check "the band follows the box" close "$(st content)" 0,0,0.375,1
+for c in 0 1 2; do expect_chan "custom box samples inside it, channel $c" $c 255 0 0; done
+out=$(t set box 0.1,0.1,0.11,0.9 2>&1); check "a tiny box is refused" grep -q "at least 5" <<<"$out"
+t set region band >/dev/null; sleep 1
+check "band samples the whole display again" close "$(st content)" 0,0,1,1
+t stop >/dev/null; wait_state idle
+bg 0 0.375:ff0000 0.8125:00ff00 1:0000ff
+
 # ── Stop behaviours ────────────────────────────────────────────────────────
 t stop >/dev/null
 check "stop returns to idle" wait_state idle

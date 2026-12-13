@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 — 2026-12-13
+
+- Capture region: *Band* (the whole display, as before), *Box* (drag a box on the
+  panel's preview) and *Auto* (finds the moving picture and follows it). Settings
+  `region band|auto|custom` and `box x0,y0,x1,y1`.
+- Panel: live preview of the display with the sampled zones outlined in their colours
+  (a Noctalia pixel stream served by the daemon; nothing is captured while it is closed).
+- Performance: black-bar probing uses one capture per tick instead of two, frames follow
+  an absolute schedule (30 fps holds 30.0), the panel re-renders only on change, and the
+  binary is 17 % smaller (`opt-level = "s"`). The session lock is no longer held while
+  the sync thread stops.
+- `bench/regions`: the benchmark behind Auto (vision models vs heuristics).
+- Tests: 108 end-to-end checks (Auto, box, preview protocol), `tests/perf.sh`.
+
 ## 0.2.0 — 2026-12-12
 
 - Rotated and flipped displays can be synced (sampling follows the output transform).

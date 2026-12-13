@@ -57,6 +57,16 @@ def run(words):
         time.sleep(0.08)
         pointer.button(now(), button, 0)
         frame()
+    elif action == "drag":  # drag x0 y0 x1 y1: press, move in 12 steps over ~1 s, release
+        x1, y1 = int(words[3]), int(words[4])
+        pointer.button(now(), BTN_LEFT, 1)
+        frame()
+        for i in range(1, 13):
+            pointer.motion_absolute(now(), x + (x1 - x) * i // 12, y + (y1 - y) * i // 12, width, height)
+            frame()
+            time.sleep(0.08)
+        pointer.button(now(), BTN_LEFT, 0)
+        frame()
     elif action == "scroll":
         steps = int(words[3])
         for _ in range(abs(steps)):

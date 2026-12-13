@@ -162,6 +162,55 @@ local function preview()
   return ui.row({ key = "preview", gap = 3 }, cells)
 end
 
+-- Live screen from the daemon (pixel stream), with the sampled zones outlined. Dragging
+-- draws a capture box: shown live via `glint draft`, saved with `set box` on release.
+local SCREEN_W, SCREEN_MAX_H = 392, 300
+local drag = nil -- { ax, ay, bx, by }
+local draftAge, draftBusy = 0, false
+
+local function shownOutput()
+  local name = if T.isActive(status) and status.output ~= "" then status.output elseif status.setOutput ~= "" then status.setOutput else nil
+  for _, o in outputs do
+    if name == nil or o.name == name then return o end
+  end
+  return nil
+end
+
+local function sendDraft(text)
+  if draftBusy then return end
+  draftBusy, draftAge = true, 0
+  if not noctalia.runAsync(T.argv(bin, "draft", text), function() draftBusy = false end, 5000) then draftBusy = false end
+end
+
+local function screen()
+  local o = shownOutput()
+  local w, h = 16, 9
+  if o then
+    local a, b = string.match(o.size, "^(%d+)x(%d+)$")
+    if a then w, h = tonumber(a), tonumber(b) end
+  end
+  local height = math.min(math.floor(SCREEN_W * h / w + 0.5), SCREEN_MAX_H)
+  local function at(x, y) return tonumber(x) or 0, tonumber(y) or 0 end
+  return ui.pixelStream({
+    key = "screen", path = runDir .. "/preview.sock", width = SCREEN_W, height = height, radius = 6 * radiusScale,
+    onPointerDown = function(x, y) local ax, ay = at(x, y); drag = { ax, ay, ax, ay } end,
+    onPointerMove = function(x, y)
+      if not drag then return end
+      drag[3], drag[4] = at(x, y)
+      local box = T.dragBox(drag[1], drag[2], drag[3], drag[4])
+      if box and draftAge >= 100 then sendDraft(box) end
+    end,
+    onPointerUp = function(x, y)
+      if not drag then return end
+      drag[3], drag[4] = at(x, y)
+      local box = T.dragBox(drag[1], drag[2], drag[3], drag[4])
+      drag = nil
+      if box then set("box", box) end
+    end,
+    onPointerCancel = function() drag = nil; noctalia.runAsync(T.argv(bin, "draft", "clear"), function() end, 5000) end,
+  })
+end
+
 local function stateLine()
   if status.state == "streaming" then
     return tr("line.streaming", { area = status.areaName, output = status.output, fps = string.format("%.0f", status.fps), cpu = string.format("%.1f", status.cpu) })
@@ -193,6 +242,8 @@ local function heroCard()
   })
   local err = if message ~= nil then message elseif status.state == "error" and status.message ~= "" then { text = status.message, error = true } else nil
   return card("hero", nil, {
+    screen(),
+    label(tr(if status.region == "custom" then "screen.custom" elseif status.region == "auto" then "screen.auto" else "screen.band"), 11, "on_surface_variant", { key = "screen-hint", maxLines = 2 }),
     preview(),
     ui.row({ align = "center", gap = 6 }, {
       label(stateLine(), 12, if status.state == "error" then "error" else "on_surface_variant", { flexGrow = 1 }),
@@ -256,11 +307,9 @@ local function sourceCard()
     if a.id == status.setArea or (status.setArea == "" and a.id == status.area) then areaIdx = i end
   end
   local outNames, outIdx = {}, 0
-  local usable = {}
-  for _, o in outputs do
-    table.insert(usable, o)
+  for i, o in outputs do
     table.insert(outNames, o.name .. "  " .. o.size .. (if o.rotated then "  " .. tr("source.rotated") else ""))
-    if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = #usable end
+    if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = i end
   end
   return card("source", tr("source.title"), {
     field("area", tr("source.area"), ui.select({
@@ -270,9 +319,10 @@ local function sourceCard()
     })),
     field("output", tr("source.display"), ui.select({
       key = "output-select", options = outNames, selectedIndex = if outIdx > 0 then outIdx - 1 else nil,
-      placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #usable > 0, flexGrow = 1,
-      onChange = function(i, text) local o = usable[picked(outNames, i, text) or 0]; if o then set("output", o.name) end end,
+      placeholder = tr("source.pick"), controlSize = "sm", enabled = busy == nil and #outputs > 0, flexGrow = 1,
+      onChange = function(i, text) local o = outputs[picked(outNames, i, text) or 0]; if o then set("output", o.name) end end,
     })),
+    field("region", tr("source.region"), choices("region", { "band", "auto", "custom" }, status.region, "region", function(v) set("region", v) end)),
   })
 end
 
@@ -321,6 +371,7 @@ render = function()
 end
 
 function onFrameTick(dt)
+  draftAge += dt
   sinceRead += dt
   if sinceRead >= POLL_MS then
     sinceRead = 0
