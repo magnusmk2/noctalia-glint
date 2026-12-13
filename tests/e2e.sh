@@ -238,6 +238,13 @@ bg 0 0.375:ff0000 0.8125:00ff00 1:0000ff video=0.25,0.2,0.65,0.6:40a0e0
 for _ in $(seq 75); do close "$(st content)" 0.25,0.2,0.65,0.6 && break; sleep 0.2; done
 check "leaving fullscreen goes back to finding the picture" close "$(st content)" 0.25,0.2,0.65,0.6
 $U systemctl --user stop fakehypr
+# Nothing moving for the redetect time (plus the ~8 s motion memory): the whole display.
+t set redetect 5 >/dev/null
+check "status reports redetect" test "$(st redetect)" = 5
+bg 0 0.375:ff0000 0.8125:00ff00 1:0000ff
+for _ in $(seq 100); do close "$(st content)" 0,0,1,1 && break; sleep 0.2; done
+check "nothing moving falls back to the whole display" close "$(st content)" 0,0,1,1
+t set redetect 30 >/dev/null
 t set box 0,0,0.375,1 >/dev/null; sleep 1
 check "a custom box switches the region" test "$(st region)" = custom -a "$(st box)" = 0.000,0.000,0.375,1.000
 check "the band follows the box" close "$(st content)" 0,0,0.375,1

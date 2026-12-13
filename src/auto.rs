@@ -11,7 +11,9 @@
 //! frame is also checked for a scene change: when most of a rectangle changes at once
 //! (a cut, a pan) that rectangle is the whole pane. A pane seen twice in the last
 //! ~2 minutes that holds the moving box replaces it. [`Sticky`] then grows the applied
-//! box quickly and shrinks it only after ~30 s, so calm scenes do not shrink it.
+//! box quickly and shrinks it only after the `redetect` time (30 s by default), so calm
+//! scenes do not shrink it; with nothing moving for that long it goes back to the whole
+//! display.
 
 use crate::color::{FrameView, Rect};
 
@@ -179,29 +181,36 @@ fn block_colours(rgb: &[[u8; 3]], w: usize, bx: usize, by: usize, seen: &mut [u3
 }
 
 /// The box actually used: a new box (or one that grows or moves) applies once two looks in
-/// a row agree; one inside the current box (a calm scene) only after SHRINK_LOOKS looks.
+/// a row agree; one inside the current box (a calm scene) only after `hold` looks, and
+/// `hold` looks with nothing moving drop the box (None: the whole display).
 #[derive(Default)]
 pub struct Sticky {
     current: Option<Rect>,
     pending: Option<(Rect, u32)>,
+    still: u32,
 }
-
-/// Looks (~2 s apart) a smaller box must hold before it applies.
-const SHRINK_LOOKS: u32 = 15;
 
 impl Sticky {
     pub fn current(&self) -> Option<Rect> {
         self.current
     }
 
-    pub fn offer(&mut self, found: Rect) {
+    pub fn offer(&mut self, found: Option<Rect>, hold: u32) {
+        let Some(found) = found else {
+            self.still += 1;
+            if self.still >= hold {
+                (self.current, self.pending) = (None, None);
+            }
+            return;
+        };
+        self.still = 0;
         let Some(cur) = self.current else {
             return self.wait(found, 2);
         };
         if found.iou(cur) >= 0.9 {
             self.pending = None;
         } else if found.inside(cur) >= 0.95 {
-            self.wait(found, SHRINK_LOOKS);
+            self.wait(found, hold);
         } else {
             self.wait(found, 2);
         }
@@ -425,21 +434,32 @@ mod tests {
     #[test]
     fn sticky_grows_fast_and_shrinks_slowly() {
         let (big, small) = (Rect::new(0.1, 0.1, 0.7, 0.7), Rect::new(0.3, 0.3, 0.5, 0.5));
-        let mut s = Sticky::default();
-        s.offer(big);
+        let (mut s, hold) = (Sticky::default(), 15);
+        s.offer(Some(big), hold);
         assert_eq!(s.current(), None);
-        s.offer(big);
+        s.offer(Some(big), hold);
         assert_eq!(s.current(), Some(big));
-        for _ in 0..SHRINK_LOOKS - 1 {
-            s.offer(small);
+        for _ in 0..hold - 1 {
+            s.offer(Some(small), hold);
         }
         assert_eq!(s.current(), Some(big), "calm scene: keep the pane");
-        s.offer(small);
+        s.offer(Some(small), hold);
         assert_eq!(s.current(), Some(small));
         let moved = Rect::new(0.5, 0.5, 0.9, 0.9);
-        s.offer(moved);
-        s.offer(moved);
+        s.offer(Some(moved), hold);
+        s.offer(Some(moved), hold);
         assert_eq!(s.current(), Some(moved));
+        for _ in 0..hold - 1 {
+            s.offer(None, hold);
+        }
+        assert_eq!(s.current(), Some(moved), "paused: keep the box for a while");
+        s.offer(Some(moved), hold);
+        for _ in 0..hold - 1 {
+            s.offer(None, hold);
+        }
+        assert_eq!(s.current(), Some(moved), "motion resets the count");
+        s.offer(None, hold);
+        assert_eq!(s.current(), None, "nothing moving: whole display");
     }
 
     #[test]

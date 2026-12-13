@@ -21,7 +21,8 @@ Native screen-to-Philips-Hue sync for Wayland, controlled from a [Noctalia](http
   letterboxed film) and samples its edge. On Hyprland a fullscreen window is used whole
   (minus black bars) and a box stays inside its window. Otherwise Auto looks at the
   display twice a second, uses scene changes to find the whole pane rather than just
-  the parts that move, and only shrinks the box after ~30 s of calm; on the benchmark in `bench/regions` it finds the video within
+  the parts that move, and only shrinks the box after ~30 s of calm (`redetect`, 5–300 s);
+  with nothing moving for that long it samples the whole display again; on the benchmark in `bench/regions` it finds the video within
   90 % overlap on 97 % of screens, where small vision models scored 38–61 %.
 - **Plays well with others.** It refuses an area another app is streaming to. When
   sync stops it can restore the lights, leave them, or turn them off. The bridge
@@ -100,5 +101,6 @@ Box at 30 fps, 1.8 % for Auto (about Band's cost over a Hyprland fullscreen wind
 0.0 % idle.
 
 Limits: 10-bit capture is decoded but HDR is not tone-mapped. Auto takes up to ~8 s to
-settle on a new layout, keeps the last box while nothing moves, and can mistake chat
+settle on a new layout, keeps the last box while nothing moves (until the redetect
+time), and can mistake chat
 that scrolls continuously for the whole 8 s for picture.

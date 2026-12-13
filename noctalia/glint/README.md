@@ -3,7 +3,7 @@
 Sync Philips Hue entertainment lights to your screen from the Noctalia bar. The bar
 widget shows one live swatch per Hue channel; the panel has a live preview of the
 display with the sampled zones outlined, the strip preview, start/stop, area and
-display choice, the capture region (Band, Auto, or a Box you drag on the preview),
+display choice, the capture region (Band, Auto with its redetect time, or a Box you drag on the preview),
 response, brightness, saturation, colour mode, black-bar handling, band layout and what
 happens when sync stops.
 

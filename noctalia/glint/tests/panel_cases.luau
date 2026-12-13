@@ -42,6 +42,17 @@ check("a tiny drag saves nothing", #H.runs == n1)
 find(H.tree, "region-auto").props.onClick()
 check("region auto", lastRun().argv[3] == "region" and lastRun().argv[4] == "auto")
 finish(0)
+check("no redetect slider outside auto", find(H.tree, "redetect-slider") == nil)
+H.files["/run/u/glint/status"] = STATUS_LIVE .. "region=auto\nredetect=45\n"
+onFrameTick(300)
+local rd = find(H.tree, "redetect-slider")
+check("redetect slider in auto", rd ~= nil and rd.props.value == 45)
+rd.props.onChange("60")
+rd.props.onDragEnd()
+check("redetect set on release", lastRun().argv[3] == "redetect" and lastRun().argv[4] == "60")
+finish(0)
+H.files["/run/u/glint/status"] = STATUS_LIVE
+onFrameTick(300)
 check("drag box helper clamps and orders", T.dragBox(0.9, 1.2, 0.2, 0.5) == "0.200,0.500,0.900,1.000")
 check("box parser", T.parseBox("0.1,0.2,0.3,0.4")[4] == 0.4 and T.parseBox("0.1,x") == nil)
 

@@ -74,6 +74,9 @@ pub struct Settings {
     /// Custom box x0, y0, x1, y1, normalised to the display.
     #[serde(rename = "box")]
     pub custom: [f32; 4],
+    /// Auto: seconds before a smaller box applies, and before nothing moving falls back
+    /// to the whole display.
+    pub redetect: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +103,7 @@ impl Default for Settings {
             single: false,
             capture: Capture::Band,
             custom: [0.0, 0.0, 1.0, 1.0],
+            redetect: 30,
         }
     }
 }
@@ -160,6 +164,7 @@ impl Settings {
             "area" => self.area = Some(value.to_string()).filter(|v| !v.is_empty()),
             "output" => self.output = Some(value.to_string()).filter(|v| !v.is_empty()),
             "fps" => self.fps = num(value, 10, 60)?,
+            "redetect" => self.redetect = num(value, 5, 300)?,
             "intensity" => self.intensity = word(value)?,
             "brightness" => self.brightness = num(value, 1, 100)?,
             "saturation" => self.saturation = num(value, 0, 300)?,
@@ -269,6 +274,9 @@ mod tests {
         s.set("box", "0.9, 0.1 0.1,0.6").unwrap();
         assert_eq!((s.capture, s.custom), (Capture::Custom, [0.1, 0.1, 0.9, 0.6]));
         assert!(s.set("box", "0.1,0.1,0.12,0.9").is_err());
+        s.set("redetect", "90").unwrap();
+        assert_eq!(s.redetect, 90);
+        assert!(s.set("redetect", "2").is_err());
         assert!(s.set("box", "0.1,0.1,0.9").is_err());
         assert!(s.set("region", "corner").is_err());
         assert!(s.set("brightness", "0").is_err());

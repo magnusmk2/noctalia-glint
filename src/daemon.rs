@@ -108,6 +108,7 @@ pub fn format_status(st: &Status, s: &Settings, paired: bool) -> String {
     kv("widths_mode", word(&s.layout.widths));
     kv("channels", if s.single { "single" } else { "each" }.into());
     kv("region", word(&s.capture));
+    kv("redetect", s.redetect.to_string());
     kv("box", s.custom.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>().join(","));
     out
 }
@@ -521,15 +522,14 @@ fn identify_loop(sh: &Shared, area: &Area, regions: &[Region], streamer: &mut St
 
 /// Feed Auto a full-display frame; every fourth frame (~2 s) look for the picture again,
 /// kept inside its window when Hyprland says where the windows are.
-fn look_for_picture(cap: &mut Capturer, output: &str, auto: &mut Auto, sticky: &mut Sticky, windows: Option<&hypr::Windows>) {
+fn look_for_picture(cap: &mut Capturer, output: &str, auto: &mut Auto, sticky: &mut Sticky, windows: Option<&hypr::Windows>, redetect: u32) {
     let Ok(c) = cap.capture(output, Rect::FULL) else { return };
     auto.feed(&c.view);
     if auto.frames() < 4 || !auto.frames().is_multiple_of(4) {
         return;
     }
-    let Some(found) = auto.find() else { return }; // nothing moving: keep the last box
-    let found = windows.and_then(|w| w.around(found)).and_then(|w| found.intersect(w)).unwrap_or(found);
-    sticky.offer(found);
+    let found = auto.find().map(|f| windows.and_then(|w| w.around(f)).and_then(|w| f.intersect(w)).unwrap_or(f));
+    sticky.offer(found, (redetect / 2).max(2)); // looks are ~2 s apart
 }
 
 fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut Capturer, streamer: &mut Streamer) -> Result<(), String> {
@@ -608,7 +608,7 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
                 } else {
                     if frame_start - last_look >= Duration::from_millis(500) {
                         last_look = frame_start;
-                        look_for_picture(cap, &output, &mut auto, &mut sticky, windows.as_ref());
+                        look_for_picture(cap, &output, &mut auto, &mut sticky, windows.as_ref(), s.redetect);
                     }
                     sticky.current().unwrap_or(Rect::FULL)
                 }

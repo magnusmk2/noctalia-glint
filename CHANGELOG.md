@@ -9,7 +9,9 @@
   fullscreen window is taken whole (black bars still trimmed) and a box never spills
   out of its window; a scene change (most of a rectangle changing at once) gives the
   pane's full extent; the box grows after two agreeing looks but shrinks only after
-  ~30 s, so calm scenes do not shrink it.
+  the *Redetect after* time (`redetect 5..300` s, default 30; a slider in the panel
+  while Auto is on), so calm scenes do not shrink it. With nothing moving for that
+  long (video closed or paused) Auto goes back to the whole display.
 - Panel: live preview of the display with the sampled zones outlined in their colours
   (a Noctalia pixel stream served by the daemon; nothing is captured while it is closed).
 - Performance: black-bar probing uses one capture per tick instead of two, frames follow
@@ -17,7 +19,7 @@
   binary is 17 % smaller (`opt-level = "s"`). The session lock is no longer held while
   the sync thread stops.
 - `bench/regions`: the benchmark behind Auto (vision models vs heuristics).
-- Tests: 111 end-to-end checks (Auto, fullscreen via a fake Hyprland socket, box, preview protocol), `tests/perf.sh`.
+- Tests: 113 end-to-end checks (Auto, fullscreen via a fake Hyprland socket, box, preview protocol), `tests/perf.sh`.
 
 ## 0.2.0 — 2026-12-12
 

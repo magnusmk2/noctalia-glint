@@ -323,6 +323,7 @@ local function sourceCard()
       onChange = function(i, text) local o = outputs[picked(outNames, i, text) or 0]; if o then set("output", o.name) end end,
     })),
     field("region", tr("source.region"), choices("region", { "band", "auto", "custom" }, status.region, "region", function(v) set("region", v) end)),
+    if status.region == "auto" then field("redetect", tr("source.redetect"), slider("redetect", "redetect", 5, 300, 5, status.redetect, " s")) else nil,
   })
 end
 

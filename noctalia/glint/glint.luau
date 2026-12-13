@@ -12,7 +12,7 @@ export type Status = {
   brightness: number, saturation: number, gamma: number,
   mode: string, blackBars: boolean, onStop: string,
   edge: string, depth: number, reverse: boolean, widthsMode: string, channels: string,
-  region: string, box: { number },
+  region: string, box: { number }, redetect: number,
 }
 
 export type AreaEntry = { id: string, name: string, channels: number, status: string }
@@ -78,6 +78,7 @@ function M.parseStatus(text: string?): Status
     channels = kv.channels or "each",
     region = kv.region or "band",
     box = M.parseBox(kv.box or "") or { 0, 0, 1, 1 },
+    redetect = num(kv.redetect, 30),
   }
 end
 
