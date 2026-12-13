@@ -18,8 +18,10 @@ Native screen-to-Philips-Hue sync for Wayland, controlled from a [Noctalia](http
 - **Captures the right part of the screen.** Region *Band* samples the edge of the whole
   display, *Box* the edge of a box you drag on the panel's live preview, and *Auto*
   finds the moving picture (a windowed video next to chat, a player window, a
-  letterboxed film) and samples its edge. Auto looks at the display twice a second and
-  rechecks every 2 s; on the benchmark in `bench/regions` it finds the video within
+  letterboxed film) and samples its edge. On Hyprland a fullscreen window is used whole
+  (minus black bars) and a box stays inside its window. Otherwise Auto looks at the
+  display twice a second, uses scene changes to find the whole pane rather than just
+  the parts that move, and only shrinks the box after ~30 s of calm; on the benchmark in `bench/regions` it finds the video within
   90 % overlap on 97 % of screens, where small vision models scored 38–61 %.
 - **Plays well with others.** It refuses an area another app is streaming to. When
   sync stops it can restore the lights, leave them, or turn them off. The bridge
@@ -94,7 +96,8 @@ test patterns and streams to `examples/fakebridge.rs`, which decodes every HueSt
 packet. `tests/container/` is a kit for click-testing the plugin in a clean Noctalia.
 
 Measured at 4K in the container (`tests/perf.sh`): about 0.4 % of a core for Band or
-Box at 30 fps, 1.6 % for Auto, 0.0 % idle.
+Box at 30 fps, 1.8 % for Auto (about Band's cost over a Hyprland fullscreen window),
+0.0 % idle.
 
 Limits: 10-bit capture is decoded but HDR is not tone-mapped. Auto takes up to ~8 s to
 settle on a new layout, keeps the last box while nothing moves, and can mistake chat

@@ -224,6 +224,20 @@ check "auto finds the moving picture" close "$(st content)" 0.25,0.2,0.65,0.6
 check "auto status reports the region" test "$(st region)" = auto
 sleep 1
 for c in 0 1 2; do expect_chan "auto samples the picture, channel $c" $c 64 160 224; done
+# Hyprland says a window is fullscreen (fake IPC socket): the whole display is the picture.
+podman cp "$D/container/fakehypr.py" $CT:/tmp/s/fakehypr.py
+res=${RES:-1600x1000}; $U systemd-run -q --user --unit=fakehypr python3 /tmp/s/fakehypr.py ${res%x*} ${res#*x}
+$U sh -c 'echo 2 > /tmp/hypr.fs'
+for _ in $(seq 25); do close "$(st content)" 0,0,1,1 && break; sleep 0.2; done
+check "a fullscreen window makes auto use the whole display" close "$(st content)" 0,0,1,1
+bg 0.2 0.375:ff0000 0.8125:00ff00 1:0000ff
+for _ in $(seq 40); do close "$(st content)" 0,0.2,1,0.8 && break; sleep 0.2; done
+check "fullscreen auto still trims black bars" close "$(st content)" 0,0.2,1,0.8
+$U sh -c 'echo 0 > /tmp/hypr.fs'
+bg 0 0.375:ff0000 0.8125:00ff00 1:0000ff video=0.25,0.2,0.65,0.6:40a0e0
+for _ in $(seq 75); do close "$(st content)" 0.25,0.2,0.65,0.6 && break; sleep 0.2; done
+check "leaving fullscreen goes back to finding the picture" close "$(st content)" 0.25,0.2,0.65,0.6
+$U systemctl --user stop fakehypr
 t set box 0,0,0.375,1 >/dev/null; sleep 1
 check "a custom box switches the region" test "$(st region)" = custom -a "$(st box)" = 0.000,0.000,0.375,1.000
 check "the band follows the box" close "$(st content)" 0,0,0.375,1

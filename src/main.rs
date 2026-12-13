@@ -8,6 +8,7 @@ mod color;
 mod config;
 mod daemon;
 mod huestream;
+mod hypr;
 mod mapping;
 mod preview;
 mod stream;

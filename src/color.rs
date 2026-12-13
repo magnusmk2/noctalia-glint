@@ -73,6 +73,15 @@ impl Rect {
         let i = iw * ih;
         i / (self.w() * self.h() + o.w() * o.h() - i).max(1e-9)
     }
+    /// The overlap, or None when they do not overlap.
+    pub fn intersect(&self, o: Rect) -> Option<Rect> {
+        let r = Rect::new(self.x0.max(o.x0), self.y0.max(o.y0), self.x1.min(o.x1), self.y1.min(o.y1));
+        (self.x0.max(o.x0) < self.x1.min(o.x1) && self.y0.max(o.y0) < self.y1.min(o.y1)).then_some(r)
+    }
+    /// Share of `self`'s area that lies inside `o`.
+    pub fn inside(&self, o: Rect) -> f32 {
+        self.intersect(o).map_or(0.0, |i| i.w() * i.h() / (self.w() * self.h()).max(1e-9))
+    }
     pub fn union(a: Rect, b: Rect) -> Rect {
         Rect::new(a.x0.min(b.x0), a.y0.min(b.y0), a.x1.max(b.x1), a.y1.max(b.y1))
     }

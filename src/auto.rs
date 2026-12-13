@@ -6,6 +6,12 @@
 //! changes its glyph pixels). The video is the rectangle of blocks with the largest
 //! sum of +1 picture / -1 other / -1 more for text, and each edge is then snapped to
 //! where the motion stops. Validated in bench/regions: 97 % of screens within IoU 0.9.
+//!
+//! Motion alone misses the still parts of a video (a dark sky, a static set), so each
+//! frame is also checked for a scene change: when most of a rectangle changes at once
+//! (a cut, a pan) that rectangle is the whole pane. A pane seen twice in the last
+//! ~2 minutes that holds the moving box replaces it. [`Sticky`] then grows the applied
+//! box quickly and shrinks it only after ~30 s, so calm scenes do not shrink it.
 
 use crate::color::{FrameView, Rect};
 
@@ -16,6 +22,8 @@ const AREA: f32 = 1280.0 * 720.0;
 const WINDOW: u32 = 16;
 /// Smallest result, in blocks (about 1 % of the display).
 const MIN_BLOCKS: f32 = 36.0;
+/// Frames a scene-change pane is remembered for (~2 min).
+const PANE_MEMORY: u32 = 240;
 
 #[derive(Default)]
 pub struct Auto {
@@ -28,6 +36,10 @@ pub struct Auto {
     /// Frame number (from 1) of each pixel's last change; 0 = never.
     changed: Vec<u32>,
     frame: u32,
+    /// This frame's changed pixels.
+    diff: Vec<bool>,
+    /// Recent scene-change panes (pixel boxes) and the frame each was seen on.
+    panes: Vec<([usize; 4], u32)>,
 }
 
 impl Auto {
@@ -42,6 +54,8 @@ impl Auto {
             self.key = key;
             self.prev.clear();
             self.changed = vec![0; self.w * self.h];
+            self.diff = vec![false; self.w * self.h];
+            self.panes.clear();
             self.frame = 0;
         }
         let (sx, sy) = (lw as f32 / self.w as f32, lh as f32 / self.h as f32);
@@ -55,12 +69,30 @@ impl Auto {
                 view.rgb8(bx, by)
             }));
         }
+        self.compare();
+    }
+
+    /// Count the new frame in `cur` against `prev`.
+    fn compare(&mut self) {
         self.frame += 1;
         if self.prev.len() == self.cur.len() {
-            for ((c, p), n) in self.cur.iter().zip(&self.prev).zip(self.changed.iter_mut()) {
-                if luma_diff(*c, *p) > 10 {
+            let mut count = 0;
+            for (((c, p), n), d) in self.cur.iter().zip(&self.prev).zip(self.changed.iter_mut()).zip(self.diff.iter_mut()) {
+                *d = luma_diff(*c, *p) > 10;
+                if *d {
                     *n = self.frame;
+                    count += 1;
                 }
+            }
+            let frame = self.frame;
+            self.panes.retain(|&(_, f)| frame - f < PANE_MEMORY);
+            if count * 20 >= self.diff.len()
+                && let Some(b) = changed_pane(&self.diff, self.w, self.h)
+            {
+                if self.panes.len() >= 32 {
+                    self.panes.remove(0);
+                }
+                self.panes.push((b, frame));
             }
         }
     }
@@ -76,9 +108,115 @@ impl Auto {
             return None;
         }
         let moving: Vec<bool> = self.changed.iter().map(|&c| c != 0 && self.frame - c < WINDOW).collect();
-        let [x0, y0, x1, y1] = find_in(&self.cur, self.w, self.h, &moving)?;
+        let found = find_in(&self.cur, self.w, self.h, &moving)?;
         let (w, h) = (self.w as f32, self.h as f32);
-        Some(Rect::new(x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h))
+        let rect = |[x0, y0, x1, y1]: [usize; 4]| Rect::new(x0 as f32 / w, y0 as f32 / h, x1 as f32 / w, y1 as f32 / h);
+        let m = rect(found);
+        // The largest pane seen at least twice that holds the moving box and is not text.
+        let pane = self
+            .panes
+            .iter()
+            .map(|&(b, _)| rect(b))
+            .filter(|p| m.inside(*p) >= 0.8 && p.w() * p.h() > m.w() * m.h())
+            .filter(|p| self.panes.iter().filter(|&&(q, _)| rect(q).iou(*p) >= 0.9).count() >= 2)
+            .filter(|p| !self.mostly_text(*p, m))
+            .max_by(|a, b| (a.w() * a.h()).total_cmp(&(b.w() * b.h())));
+        Some(pane.map_or(m, |p| Rect::union(p, m)))
+    }
+
+    /// More than a fifth of the blocks of `pane` outside `moving` look like text now: a
+    /// scrolled page, not a video.
+    fn mostly_text(&self, pane: Rect, moving: Rect) -> bool {
+        let (bw, bh) = (self.w / B, self.h / B);
+        let mut seen = vec![0u32; 1 << 15];
+        let (mut text, mut all) = (0, 0);
+        for by in 0..bh {
+            for bx in 0..bw {
+                let (cx, cy) = ((bx as f32 + 0.5) / bw as f32, (by as f32 + 0.5) / bh as f32);
+                let within = |r: Rect| (r.x0..r.x1).contains(&cx) && (r.y0..r.y1).contains(&cy);
+                if within(pane) && !within(moving) {
+                    all += 1;
+                    let stamp = (by * bw + bx + 1) as u32;
+                    let (colours, lo, hi) = block_colours(&self.cur, self.w, bx, by, &mut seen, stamp);
+                    text += (colours <= 40 && hi - lo > 60) as u32;
+                }
+            }
+        }
+        text * 5 > all
+    }
+}
+
+/// The rectangle of blocks that more than half changed this frame, edges snapped to the
+/// changed pixels; None when no such rectangle is large enough.
+fn changed_pane(diff: &[bool], w: usize, h: usize) -> Option<[usize; 4]> {
+    let (bw, bh) = (w / B, h / B);
+    let mut weight = vec![0f32; bw * bh];
+    for by in 0..bh {
+        for bx in 0..bw {
+            let n: usize = (by * B..(by + 1) * B).map(|y| diff[y * w + bx * B..y * w + (bx + 1) * B].iter().filter(|&&d| d).count()).sum();
+            weight[by * bw + bx] = if n * 2 > B * B { 1.0 } else { -1.0 };
+        }
+    }
+    let (score, [x0, y0, x1, y1]) = max_rect(&weight, bw, bh)?;
+    (score >= MIN_BLOCKS).then(|| snap([x0 * B, y0 * B, x1 * B, y1 * B], diff, w, h))
+}
+
+/// Distinct 15-bit colours, darkest and lightest grey of one block.
+fn block_colours(rgb: &[[u8; 3]], w: usize, bx: usize, by: usize, seen: &mut [u32], stamp: u32) -> (u32, u8, u8) {
+    let (mut colours, mut lo, mut hi) = (0u32, 255u8, 0u8);
+    for y in by * B..(by + 1) * B {
+        for &[r, g, b] in &rgb[y * w + bx * B..y * w + (bx + 1) * B] {
+            let q = ((r as usize >> 3) << 10) | ((g as usize >> 3) << 5) | (b as usize >> 3);
+            if seen[q] != stamp {
+                seen[q] = stamp;
+                colours += 1;
+            }
+            let grey = ((r as u16 + g as u16 + b as u16) / 3) as u8;
+            (lo, hi) = (lo.min(grey), hi.max(grey));
+        }
+    }
+    (colours, lo, hi)
+}
+
+/// The box actually used: a new box (or one that grows or moves) applies once two looks in
+/// a row agree; one inside the current box (a calm scene) only after SHRINK_LOOKS looks.
+#[derive(Default)]
+pub struct Sticky {
+    current: Option<Rect>,
+    pending: Option<(Rect, u32)>,
+}
+
+/// Looks (~2 s apart) a smaller box must hold before it applies.
+const SHRINK_LOOKS: u32 = 15;
+
+impl Sticky {
+    pub fn current(&self) -> Option<Rect> {
+        self.current
+    }
+
+    pub fn offer(&mut self, found: Rect) {
+        let Some(cur) = self.current else {
+            return self.wait(found, 2);
+        };
+        if found.iou(cur) >= 0.9 {
+            self.pending = None;
+        } else if found.inside(cur) >= 0.95 {
+            self.wait(found, SHRINK_LOOKS);
+        } else {
+            self.wait(found, 2);
+        }
+    }
+
+    fn wait(&mut self, found: Rect, looks: u32) {
+        let n = match self.pending {
+            Some((p, n)) if p.iou(found) >= 0.9 => n + 1,
+            _ => 1,
+        };
+        if n >= looks {
+            (self.current, self.pending) = (Some(found), None);
+        } else {
+            self.pending = Some((found, n));
+        }
     }
 }
 
@@ -97,18 +235,10 @@ pub fn find_in(rgb: &[[u8; 3]], w: usize, h: usize, moving: &[bool]) -> Option<[
     for by in 0..bh {
         for bx in 0..bw {
             let stamp = (by * bw + bx + 1) as u32;
-            let (mut colours, mut lo, mut hi, mut raw, mut wide) = (0u32, 255u8, 0u8, 0u32, 0u32);
+            let (colours, lo, hi) = block_colours(rgb, w, bx, by, &mut seen, stamp);
+            let (mut raw, mut wide) = (0u32, 0u32);
             for y in by * B..(by + 1) * B {
-                for x in bx * B..(bx + 1) * B {
-                    let i = y * w + x;
-                    let [r, g, b] = rgb[i];
-                    let q = ((r as usize >> 3) << 10) | ((g as usize >> 3) << 5) | (b as usize >> 3);
-                    if seen[q] != stamp {
-                        seen[q] = stamp;
-                        colours += 1;
-                    }
-                    let grey = ((r as u16 + g as u16 + b as u16) / 3) as u8;
-                    (lo, hi) = (lo.min(grey), hi.max(grey));
+                for i in y * w + bx * B..y * w + (bx + 1) * B {
                     raw += moving[i] as u32;
                     wide += dil[i] as u32;
                 }
@@ -248,6 +378,68 @@ mod tests {
         }
         let r = find_in(&a, w, h, &moving).expect("found");
         assert!(r[0].abs_diff(64) <= 4 && r[1].abs_diff(48) <= 4 && r[2].abs_diff(448) <= 4 && r[3].abs_diff(264) <= 4, "{r:?}");
+    }
+
+    /// Auto fed raw w x h frames.
+    fn auto_from(frames: impl Iterator<Item = Vec<[u8; 3]>>, w: usize, h: usize) -> Auto {
+        let mut a = Auto { w, h, changed: vec![0; w * h], diff: vec![false; w * h], ..Auto::default() };
+        for f in frames {
+            std::mem::swap(&mut a.prev, &mut a.cur);
+            a.cur = f;
+            a.compare();
+        }
+        a
+    }
+
+    /// A 640x360 video pane at 64..448 x 48..264 whose picture is still except a 128x96
+    /// patch (a calm scene), with a cut every 8th frame; chat on the right as in `scene`.
+    fn calm(t: u32) -> Vec<[u8; 3]> {
+        let (mut px, w, _) = scene(t);
+        let shot = (t / 8) as usize;
+        for y in 48..264 {
+            for x in 64..448 {
+                let moving = (192..320).contains(&x) && (96..192).contains(&y);
+                let k = if moving { t as usize * 97 } else { shot * 53 };
+                let v = ((x / 8 * 31 + y / 8 * 17 + k) % 200) as u8;
+                px[y * w + x] = [v, v / 2 + 60, 255 - v];
+            }
+        }
+        px
+    }
+
+    #[test]
+    fn a_calm_scene_still_finds_the_whole_pane() {
+        let a = auto_from((0..40).map(calm), 640, 360);
+        let r = a.find().expect("found");
+        let want = Rect::new(64.0 / 640.0, 48.0 / 360.0, 448.0 / 640.0, 264.0 / 360.0);
+        assert!(r.iou(want) >= 0.9, "{r:?}");
+    }
+
+    #[test]
+    fn without_cuts_only_the_patch_moves() {
+        let a = auto_from((0..7).map(calm), 640, 360);
+        let r = a.find().expect("found");
+        assert!(r.w() < 0.35, "no cut seen yet, so just the patch: {r:?}");
+    }
+
+    #[test]
+    fn sticky_grows_fast_and_shrinks_slowly() {
+        let (big, small) = (Rect::new(0.1, 0.1, 0.7, 0.7), Rect::new(0.3, 0.3, 0.5, 0.5));
+        let mut s = Sticky::default();
+        s.offer(big);
+        assert_eq!(s.current(), None);
+        s.offer(big);
+        assert_eq!(s.current(), Some(big));
+        for _ in 0..SHRINK_LOOKS - 1 {
+            s.offer(small);
+        }
+        assert_eq!(s.current(), Some(big), "calm scene: keep the pane");
+        s.offer(small);
+        assert_eq!(s.current(), Some(small));
+        let moved = Rect::new(0.5, 0.5, 0.9, 0.9);
+        s.offer(moved);
+        s.offer(moved);
+        assert_eq!(s.current(), Some(moved));
     }
 
     #[test]

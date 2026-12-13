@@ -29,7 +29,7 @@ for _ in $(seq 20); do $U test -S /run/user/1000/wayland-1 && break; sleep 0.5; 
 # The CLI starts glint.service on demand; this test unit points it at the fake bridge.
 $U sh -c 'cat > ~/.config/systemd/user/glint.service <<EOF
 [Service]
-Environment=GLINT_BRIDGE_PORT=8443 GLINT_DTLS_PORT=2100 WAYLAND_DISPLAY=wayland-1
+Environment=GLINT_BRIDGE_PORT=8443 GLINT_DTLS_PORT=2100 WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=fake
 ExecStart=/dist/glint daemon
 EOF
 systemctl --user daemon-reload'

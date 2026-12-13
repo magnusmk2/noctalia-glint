@@ -1,13 +1,14 @@
 //! The daemon: a control socket, one sync session thread, and the status files the
 //! Noctalia plugin reads. Idle, it blocks in poll() and costs nothing.
 
-use crate::auto::Auto;
+use crate::auto::{Auto, Sticky};
 use crate::bars::Detector;
 use crate::bridge::{Bridge, unhex};
 use crate::capture::Capturer;
 use crate::color::{self, Rect, Rgb, Smoother};
 use crate::config::{self, Capture, OnStop, Settings};
 use crate::huestream;
+use crate::hypr;
 use crate::mapping::{self, Area, Region};
 use crate::preview;
 use crate::stream::Streamer;
@@ -518,23 +519,17 @@ fn identify_loop(sh: &Shared, area: &Area, regions: &[Region], streamer: &mut St
     Ok(())
 }
 
-/// Feed Auto a full-display frame; every fourth frame (~2 s) look for the picture again.
-/// A new box is applied only when two looks in a row agree, so it does not flicker.
-fn look_for_picture(cap: &mut Capturer, output: &str, auto: &mut Auto, current: &mut Rect, pending: &mut Option<Rect>) {
+/// Feed Auto a full-display frame; every fourth frame (~2 s) look for the picture again,
+/// kept inside its window when Hyprland says where the windows are.
+fn look_for_picture(cap: &mut Capturer, output: &str, auto: &mut Auto, sticky: &mut Sticky, windows: Option<&hypr::Windows>) {
     let Ok(c) = cap.capture(output, Rect::FULL) else { return };
     auto.feed(&c.view);
     if auto.frames() < 4 || !auto.frames().is_multiple_of(4) {
         return;
     }
     let Some(found) = auto.find() else { return }; // nothing moving: keep the last box
-    if found.iou(*current) >= 0.9 {
-        *pending = None;
-    } else if pending.is_some_and(|p| p.iou(found) >= 0.9) {
-        *current = found;
-        *pending = None;
-    } else {
-        *pending = Some(found);
-    }
+    let found = windows.and_then(|w| w.around(found)).and_then(|w| found.intersect(w)).unwrap_or(found);
+    sticky.offer(found);
 }
 
 fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut Capturer, streamer: &mut Streamer) -> Result<(), String> {
@@ -553,7 +548,9 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
     let mut last = t0;
     let mut last_probe = t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0);
     let (mut probe_rows, mut bar_rows, mut bar_cols) = (false, Vec::new(), Vec::new());
-    let (mut auto, mut auto_rect, mut auto_pending, mut last_look) = (Auto::default(), Rect::FULL, None::<Rect>, t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0));
+    let (mut auto, mut sticky, mut last_look) = (Auto::default(), Sticky::default(), t0.checked_sub(Duration::from_secs(1)).unwrap_or(t0));
+    // Hyprland's view of the display, asked once a second while in Auto.
+    let (mut windows, mut last_ask) = (None::<hypr::Windows>, last_look);
     let mut next_frame = t0;
     let mut last_status = t0;
     let mut failing_since: Option<Instant> = None;
@@ -583,11 +580,11 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
                     sh.set_status(|st| st.message = msg);
                 }
             }
-            if !s.black_bars || s.capture == Capture::Auto {
+            if !s.black_bars {
                 detector = Detector::default();
             }
             if s.capture != Capture::Auto || output != auto_output {
-                (auto, auto_rect, auto_pending) = (Auto::default(), Rect::FULL, None);
+                (auto, sticky, windows) = (Auto::default(), Sticky::default(), None);
                 auto_output = output.clone();
             }
             targets.resize(regions.len(), Rgb::BLACK);
@@ -598,16 +595,29 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
             Capture::Band => Rect::FULL,
             Capture::Custom => s.custom_rect(),
             Capture::Auto => {
-                if frame_start - last_look >= Duration::from_millis(500) {
-                    last_look = frame_start;
-                    look_for_picture(cap, &output, &mut auto, &mut auto_rect, &mut auto_pending);
+                if frame_start - last_ask >= Duration::from_secs(1) {
+                    last_ask = frame_start;
+                    let was = windows.as_ref().is_some_and(|w| w.fullscreen);
+                    windows = hypr::windows(&output);
+                    if was && !windows.as_ref().is_some_and(|w| w.fullscreen) {
+                        detector = Detector::default();
+                    }
                 }
-                auto_rect
+                if windows.as_ref().is_some_and(|w| w.fullscreen) {
+                    Rect::FULL // a fullscreen window is the picture; only black bars come off
+                } else {
+                    if frame_start - last_look >= Duration::from_millis(500) {
+                        last_look = frame_start;
+                        look_for_picture(cap, &output, &mut auto, &mut sticky, windows.as_ref());
+                    }
+                    sticky.current().unwrap_or(Rect::FULL)
+                }
             }
         };
+        // Auto leaves bars out itself (they do not move), except over a fullscreen window.
+        let bars = s.black_bars && (s.capture != Capture::Auto || windows.as_ref().is_some_and(|w| w.fullscreen));
         // Each capture waits for a compositor frame, so probe one axis per tick, alternating.
-        // Auto already leaves bars out (they do not move).
-        if s.black_bars && s.capture != Capture::Auto && frame_start - last_probe >= Duration::from_millis(250) {
+        if bars && frame_start - last_probe >= Duration::from_millis(250) {
             last_probe = frame_start;
             probe_rows = !probe_rows;
             let (strip, rows, cols) = if probe_rows { (Rect::new(0.45, 0.0, 0.55, 1.0), 120, 1) } else { (Rect::new(0.0, 0.45, 1.0, 0.55), 1, 120) };
@@ -619,7 +629,7 @@ fn sync_loop(sh: &Shared, s: &mut Settings, area: &Area, output: &str, cap: &mut
                 }
             }
         }
-        let content = frame.place(if s.black_bars && s.capture != Capture::Auto { detector.applied() } else { Rect::FULL });
+        let content = frame.place(if bars { detector.applied() } else { Rect::FULL });
         let placed: Vec<Rect> = regions.iter().map(|r| content.place(r.rect)).collect();
         let union = placed.iter().copied().reduce(Rect::union).unwrap_or(Rect::FULL);
         let cap_start = Instant::now();
