@@ -33,3 +33,13 @@ max_height = 680
 placement = "attached"
 position = "auto"
 open_near_click = true
+
+# The same panel, pinned: stays open until unpinned (the pin button swaps entries).
+[[panel]]
+id = "pinned"
+entry = "panel.luau"
+width = 440
+height = 680
+persistent = true
+dismiss_on_outside_click = false
+position = "top_right"

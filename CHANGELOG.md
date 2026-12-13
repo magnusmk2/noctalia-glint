@@ -12,6 +12,8 @@
   the *Redetect after* time (`redetect 5..60` s, default 30; a slider in the panel
   while Auto is on), so calm scenes do not shrink it. With nothing moving for that
   long (video closed or paused) Auto goes back to the whole display.
+- Panel: a pin button keeps it open (a persistent copy that ignores outside clicks;
+  area and display show as text there, as persistent panels cannot hold dropdowns yet).
 - Panel: live preview of the display with the sampled zones outlined in their colours
   (a Noctalia pixel stream served by the daemon; nothing is captured while it is closed).
 - Performance: black-bar probing uses one capture per tick instead of two, frames follow

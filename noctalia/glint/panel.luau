@@ -21,6 +21,9 @@ local closeButton = true
 local sinceRead = 0
 local reading = false
 local lastStatus = nil
+-- Opened as the persistent "pinned" entry: stays open until unpinned. Persistent panels
+-- cannot hold ui.select yet, so area and display show as text there.
+local pinned = false
 local render
 
 local function tr(key, subst) return noctalia.tr(key, subst) end
@@ -311,6 +314,15 @@ local function sourceCard()
     table.insert(outNames, o.name .. "  " .. o.size .. (if o.rotated then "  " .. tr("source.rotated") else ""))
     if o.name == status.setOutput or (status.setOutput == "" and o.name == status.output) then outIdx = i end
   end
+  if pinned then
+    local hint = { tooltip = tr("source.unpin_to_change"), flexGrow = 1 }
+    return card("source", tr("source.title"), {
+      field("area", tr("source.area"), label(areaNames[areaIdx] or tr("source.pick"), 12, "on_surface_variant", hint)),
+      field("output", tr("source.display"), label(outNames[outIdx] or tr("source.pick"), 12, "on_surface_variant", hint)),
+      field("region", tr("source.region"), choices("region", { "band", "auto", "custom" }, status.region, "region", function(v) set("region", v) end)),
+      if status.region == "auto" then field("redetect", tr("source.redetect"), slider("redetect", "redetect", 5, 60, 5, status.redetect, " s")) else nil,
+    })
+  end
   return card("source", tr("source.title"), {
     field("area", tr("source.area"), ui.select({
       key = "area-select", options = areaNames, selectedIndex = if areaIdx > 0 then areaIdx - 1 else nil,
@@ -359,6 +371,13 @@ render = function()
     label(tr("title"), 16, "on_surface", { fontWeight = "bold", flexGrow = 1 }),
     ui.button({ key = "refresh", glyph = "refresh", variant = "ghost", controlSize = "sm", tooltip = tr("actions.refresh"),
       enabled = busy == nil, onClick = function() run("refresh", T.argv(bin, "refresh"), nil, readCatalog) end }),
+    ui.button({ key = "pin", glyph = if pinned then "pinned-off" else "pin", variant = "ghost", controlSize = "sm",
+      tooltip = tr(if pinned then "actions.unpin" else "actions.pin"), onClick = function()
+        -- Swap to the other entry: the persistent one stays open until unpinned.
+        local argv = if pinned then { "noctalia", "msg", "panel-open", T.PANEL } else { "noctalia", "msg", "panel-open", T.PINNED, "pinned" }
+        noctalia.runAsync(argv, function() end, 5000)
+        panel.close()
+      end }),
   }
   if closeButton then
     table.insert(header, ui.button({ key = "close", glyph = "x", variant = "ghost", controlSize = "sm", tooltip = tr("actions.close"), onClick = function() panel.close() end }))
@@ -380,7 +399,9 @@ function onFrameTick(dt)
   end
 end
 
-function onOpen(_context)
+function onOpen(context)
+  pinned = context == "pinned"
+  if pinned then noctalia.state.set("glint.pinned", true) end
   radiusScale = noctalia.getSetting("shell.corner_radius_scale") or 1
   closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
   message = nil
@@ -397,5 +418,6 @@ function onOpen(_context)
 end
 
 function onClose()
+  if pinned then noctalia.state.set("glint.pinned", false) end
   panel.setNeedsFrameTick(false)
 end

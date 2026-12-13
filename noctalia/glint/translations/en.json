@@ -33,7 +33,9 @@
     "stop": "Stop",
     "identify_tip": "Light each channel in turn, left to right, then restore the lights",
     "refresh": "Re-read areas and displays",
-    "close": "Close"
+    "close": "Close",
+    "pin": "Pin: keep the panel open",
+    "unpin": "Unpin"
   },
   "pair": {
     "title": "Connect a Hue bridge",
@@ -50,7 +52,8 @@
     "area_entry": "{name} ({n} channels)",
     "rotated": "(rotated)",
     "region": "Region",
-    "redetect": "Redetect after"
+    "redetect": "Redetect after",
+    "unpin_to_change": "Unpin the panel to change this"
   },
   "look": {
     "title": "Look",

@@ -4,6 +4,9 @@
 
 local M = {}
 
+M.PANEL = "magnus/glint:panel"
+M.PINNED = "magnus/glint:pinned"
+
 export type Status = {
   state: string, message: string, paired: boolean,
   area: string, areaName: string, output: string,
