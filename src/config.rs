@@ -164,7 +164,7 @@ impl Settings {
             "area" => self.area = Some(value.to_string()).filter(|v| !v.is_empty()),
             "output" => self.output = Some(value.to_string()).filter(|v| !v.is_empty()),
             "fps" => self.fps = num(value, 10, 60)?,
-            "redetect" => self.redetect = num(value, 5, 300)?,
+            "redetect" => self.redetect = num(value, 5, 60)?,
             "intensity" => self.intensity = word(value)?,
             "brightness" => self.brightness = num(value, 1, 100)?,
             "saturation" => self.saturation = num(value, 0, 300)?,
@@ -274,8 +274,9 @@ mod tests {
         s.set("box", "0.9, 0.1 0.1,0.6").unwrap();
         assert_eq!((s.capture, s.custom), (Capture::Custom, [0.1, 0.1, 0.9, 0.6]));
         assert!(s.set("box", "0.1,0.1,0.12,0.9").is_err());
-        s.set("redetect", "90").unwrap();
-        assert_eq!(s.redetect, 90);
+        s.set("redetect", "45").unwrap();
+        assert_eq!(s.redetect, 45);
+        assert!(s.set("redetect", "90").is_err());
         assert!(s.set("redetect", "2").is_err());
         assert!(s.set("box", "0.1,0.1,0.9").is_err());
         assert!(s.set("region", "corner").is_err());

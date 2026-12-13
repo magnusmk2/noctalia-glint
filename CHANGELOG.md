@@ -9,7 +9,7 @@
   fullscreen window is taken whole (black bars still trimmed) and a box never spills
   out of its window; a scene change (most of a rectangle changing at once) gives the
   pane's full extent; the box grows after two agreeing looks but shrinks only after
-  the *Redetect after* time (`redetect 5..300` s, default 30; a slider in the panel
+  the *Redetect after* time (`redetect 5..60` s, default 30; a slider in the panel
   while Auto is on), so calm scenes do not shrink it. With nothing moving for that
   long (video closed or paused) Auto goes back to the whole display.
 - Panel: live preview of the display with the sampled zones outlined in their colours

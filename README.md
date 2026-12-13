@@ -21,7 +21,7 @@ Native screen-to-Philips-Hue sync for Wayland, controlled from a [Noctalia](http
   letterboxed film) and samples its edge. On Hyprland a fullscreen window is used whole
   (minus black bars) and a box stays inside its window. Otherwise Auto looks at the
   display twice a second, uses scene changes to find the whole pane rather than just
-  the parts that move, and only shrinks the box after ~30 s of calm (`redetect`, 5–300 s);
+  the parts that move, and only shrinks the box after ~30 s of calm (`redetect`, 5–60 s);
   with nothing moving for that long it samples the whole display again; on the benchmark in `bench/regions` it finds the video within
   90 % overlap on 97 % of screens, where small vision models scored 38–61 %.
 - **Plays well with others.** It refuses an area another app is streaming to. When

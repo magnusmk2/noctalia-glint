@@ -38,7 +38,7 @@ brightness 1..100  saturation 0..300  gamma 50..300  mode vivid|natural
 black_bars on|off  on_stop restore|leave|off
 edge auto|bottom|top  depth 2..100  reverse on|off  widths coverage|equal
 channels each|single  region band|auto|custom  box x0,y0,x1,y1 (0..1, sets custom)
-redetect 5..300 (Auto: seconds before the box shrinks or, with nothing moving, resets)";
+redetect 5..60 (Auto: seconds before the box shrinks or, with nothing moving, resets)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
